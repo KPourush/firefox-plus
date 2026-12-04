@@ -1,0 +1,721 @@
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
+index edfd9842..6e1c902e 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
+@@ -41,6 +41,7 @@ import mozilla.components.feature.contextmenu.R as contextMenuR
+ import mozilla.components.feature.listentopage.ListenAction
+ import mozilla.components.feature.readerview.ReaderViewFeature
+ import mozilla.components.feature.tab.collections.TabCollection
++import mozilla.components.feature.tabdata.coordinator.data.TabGroup
+ import mozilla.components.feature.tabs.WindowFeature
+ import mozilla.components.lib.accelerometer.sensormanager.LifecycleAwareSensorManagerAccelerometer
+ import mozilla.components.lib.shake.detectShakes
+@@ -86,6 +87,7 @@ import org.mozilla.fenix.onboarding.OnboardingTelemetryRecorder
+ import org.mozilla.fenix.onboarding.continuous.ContinuousOnboardingFeature
+ import org.mozilla.fenix.settings.downloads.DownloadLocationManager
+ import org.mozilla.fenix.summarization.SummarizationNavigator
++import org.mozilla.fenix.tabgroups.TabGroupOrder
+ import org.mozilla.fenix.termsofuse.store.Surface
+ import org.mozilla.fenix.utils.Settings
+ 
+@@ -210,21 +212,21 @@ class BrowserFragment : BaseBrowserFragment(), UserInteractionHandler, SystemIns
+     private fun tabTrayOrder(components: Components): List<String>? {
+         val snapshot = components.tabDataCoordinator.tabsSnapshot.value ?: return null
+         val groupsById = snapshot.tabGroups.associateBy { it.id }
+-        val emittedGroups = hashSetOf<String>()
+-        val order = mutableListOf<String>()
++        val groups = linkedMapOf<String, TabGroup>()
++        val looseTabIds = mutableListOf<String>()
+         snapshot.normalTabs.forEach { tab ->
+             val group = tab.tabGroupId?.let { groupsById[it] }
+             when {
+-                group != null -> {
+-                    if (!group.closed && emittedGroups.add(group.id)) {
+-                        order.addAll(group.tabIds)
+-                    }
+-                }
++                group != null -> if (!group.closed) groups.putIfAbsent(group.id, group)
+                 snapshot.inactiveTabsEnabled && tab.inactive -> {}
+-                else -> order.add(tab.id)
++                else -> looseTabIds.add(tab.id)
+             }
+         }
+-        return order
++        // Firefox+: same order as the tab tray, groups (pinned, then last added to) before the ungrouped tabs.
++        val orderState = TabGroupOrder.get(context ?: return null).state.value
++        val sortedGroups =
++            orderState.sort(groups = groups.values.toList(), id = { it.id }, lastModified = { it.lastModified })
++        return sortedGroups.flatMap { it.tabIds } + looseTabIds
+     }
+ 
+     private fun setupToolbarSwipeBehavior(settings: Settings, components: Components) {
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/AddToTabGroup.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/AddToTabGroup.kt
+index fd784d71..9784837d 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/AddToTabGroup.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/AddToTabGroup.kt
+@@ -60,41 +60,6 @@ private val GRID_TILE_MIN_HEIGHT = 84.dp
+ private val GRID_TILE_COLOR_BAR_WIDTH = 6.dp
+ private const val GRID_COLUMNS = 2
+ 
+-/**
+- * Firefox+: remembers when tabs were last added to each group through this sheet, so the sheet can list
+- * the groups you last added to first. Closing, reading or renaming tabs does not change this order.
+- * A group's starting position is Firefox's own last-change time when the sheet first sees it, which also
+- * puts a freshly created group on top.
+- */
+-private object TabGroupAddRecency {
+-    private const val PREFS_NAME = "firefox_plus_tab_group_add_recency"
+-
+-    private fun prefs(context: android.content.Context) =
+-        context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+-
+-    fun sort(context: android.content.Context, groups: List<TabsTrayItem.TabGroup>): List<TabsTrayItem.TabGroup> {
+-        val prefs = prefs(context)
+-        val stored = prefs.all
+-        // Groups seen here for the first time are seeded once with Firefox's last-change time, so that from
+-        // then on only adding tabs moves them.
+-        val unseen = groups.filter { stored[it.id] !is Long }
+-        if (unseen.isNotEmpty()) {
+-            val editor = prefs.edit()
+-            unseen.forEach { editor.putLong(it.id, it.lastModified) }
+-            editor.apply()
+-        }
+-        return groups.sortedByDescending { (stored[it.id] as? Long) ?: it.lastModified }
+-    }
+-
+-    fun recordAdd(context: android.content.Context, groupId: String, existingGroupIds: Collection<String>) {
+-        val prefs = prefs(context)
+-        val editor = prefs.edit()
+-        // Drop entries for groups that no longer exist.
+-        prefs.all.keys.filter { it !in existingGroupIds }.forEach { editor.remove(it) }
+-        editor.putLong(groupId, System.currentTimeMillis()).apply()
+-    }
+-}
+-
+ /**
+  * Prompt for the user to choose whether to add to a new or an existing tab group.
+  *
+@@ -135,7 +100,15 @@ private fun AddToTabGroupContent(
+         )
+ 
+         val context = LocalContext.current
+-        val sortedGroups = remember(tabGroups) { TabGroupAddRecency.sort(context, tabGroups) }
++        // Firefox+: groups you last added tabs to come first.
++        val sortedGroups =
++            remember(tabGroups) {
++                TabGroupOrder.get(context).state.value.sortByLastAdded(
++                    groups = tabGroups,
++                    id = { it.id },
++                    lastModified = { it.lastModified },
++                )
++            }
+ 
+         LazyVerticalGrid(
+             columns = GridCells.Fixed(GRID_COLUMNS),
+@@ -159,10 +132,7 @@ private fun AddToTabGroupContent(
+             ) { tabGroup ->
+                 TabGroupGridTile(
+                     tabGroup = tabGroup,
+-                    onClick = {
+-                        TabGroupAddRecency.recordAdd(context, tabGroup.id, tabGroups.map { it.id })
+-                        onAddToExistingTabGroup(tabGroup)
+-                    },
++                    onClick = { onAddToExistingTabGroup(tabGroup) },
+                 )
+             }
+         }
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/ExpandedTabGroup.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/ExpandedTabGroup.kt
+index 6588a202..d979c18d 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/ExpandedTabGroup.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/ExpandedTabGroup.kt
+@@ -179,7 +179,7 @@ fun ExpandedTabGroup(
+                     actions = headerActions,
+                 )
+             } else {
+-                GroupActionsBar(actions = actions)
++                GroupActionsBar(groupId = group.id, actions = actions)
+             }
+         }
+     }
+@@ -236,7 +236,7 @@ private fun ViewTabGroupHeader(
+ 
+ /** Firefox+: the group's buttons, at the bottom of the sheet: search and menu on the left, add tab on the right. */
+ @Composable
+-private fun GroupActionsBar(actions: ExpandedTabGroupActions) {
++private fun GroupActionsBar(groupId: String, actions: ExpandedTabGroupActions) {
+     Row(
+         modifier =
+             Modifier.fillMaxWidth()
+@@ -267,6 +267,7 @@ private fun GroupActionsBar(actions: ExpandedTabGroupActions) {
+             onCloseTabGroupClick = actions.onCloseTabGroupClick,
+             onShareTabGroupClick = actions.onShareTabGroupClick,
+             onUngroupTabGroupClick = actions.onUngroupTabGroupClick,
++            pinGroupId = groupId,
+         )
+ 
+         Spacer(modifier = Modifier.weight(1f))
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupCard.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupCard.kt
+index 2b7a6839..19181629 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupCard.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupCard.kt
+@@ -62,6 +62,7 @@ import org.mozilla.fenix.tabstray.data.createTab
+ import org.mozilla.fenix.tabstray.ui.tabitems.LOREM_IPSUM
+ import org.mozilla.fenix.tabstray.ui.tabitems.MediaPlaybackIndicator
+ import org.mozilla.fenix.tabstray.ui.tabitems.MultiSelectTabButton
++import org.mozilla.fenix.tabstray.ui.tabitems.PinnedGroupIcon
+ import org.mozilla.fenix.tabstray.ui.tabitems.TabGridTabItem
+ import org.mozilla.fenix.tabstray.ui.tabitems.TabGroupMenuButton
+ import org.mozilla.fenix.tabstray.ui.tabitems.TabHeaderIconTouchTargetSize
+@@ -186,6 +187,11 @@ private fun TabGroupCardBody(
+                     style = FirefoxTheme.typography.caption,
+                 )
+ 
++                if (group.pinned) {
++                    Spacer(modifier = Modifier.width(FirefoxTheme.layout.space.static50))
++                    PinnedGroupIcon()
++                }
++
+                 Spacer(modifier = Modifier.width(FirefoxTheme.layout.space.static50))
+ 
+                 TabGroupOptionButton(
+@@ -195,6 +201,7 @@ private fun TabGroupCardBody(
+                     onShareTabGroupClick = { onShareTabGroupClick(group) },
+                     onDeleteTabGroupClick = { onDeleteTabGroupClick(group) },
+                     onUngroupTabGroupClick = onUngroupTabGroupClick,
++                    groupId = group.id,
+                 )
+             }
+         }
+@@ -234,6 +241,7 @@ private fun TabGroupOptionButton(
+     onShareTabGroupClick: () -> Unit,
+     onDeleteTabGroupClick: () -> Unit,
+     onUngroupTabGroupClick: () -> Unit,
++    groupId: String,
+ ) {
+     if (selectionState.multiSelectEnabled) {
+         MultiSelectTabButton(
+@@ -250,6 +258,7 @@ private fun TabGroupOptionButton(
+             onCloseTabGroupClick = onCloseTabGroupClick,
+             onShareTabGroupClick = onShareTabGroupClick,
+             onUngroupTabGroupClick = onUngroupTabGroupClick,
++            pinGroupId = groupId,
+         )
+     }
+ }
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupOrder.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupOrder.kt
+new file mode 100644
+index 00000000..ba946937
+--- /dev/null
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupOrder.kt
+@@ -0,0 +1,134 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++package org.mozilla.fenix.tabgroups
++
++import android.content.Context
++import android.content.SharedPreferences
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++
++/**
++ * Firefox+: the order tab groups are shown in.
++ *
++ * Pinned groups come first, in the order they were pinned (a new pin goes to the end of the pinned block). All other
++ * groups follow, the group you last added a tab to first. Closing, reading, renaming or reordering tabs doesn't move a
++ * group. A group seen for the first time starts at Firefox's own last-change time for it, which also puts a freshly
++ * created group on top.
++ *
++ * The add times are kept in the same place the Add to group sheet used before, so its order carries over.
++ */
++class TabGroupOrder private constructor(context: Context) {
++
++    /**
++     * @property addedAt Group ID -> when a tab was last added to it.
++     * @property pinnedAt Group ID -> when it was pinned. Only pinned groups are listed.
++     */
++    data class State(
++        val addedAt: Map<String, Long> = emptyMap(),
++        val pinnedAt: Map<String, Long> = emptyMap(),
++    ) {
++        /** Whether the group with [groupId] is pinned. */
++        fun isPinned(groupId: String): Boolean = groupId in pinnedAt
++
++        /** Pinned groups first (in pin order), then the others, last added to first. */
++        fun <T> sort(groups: List<T>, id: (T) -> String, lastModified: (T) -> Long): List<T> {
++            val pinned = groups.filter { id(it) in pinnedAt }.sortedBy { pinnedAt[id(it)] }
++            val others = sortByLastAdded(groups.filter { id(it) !in pinnedAt }, id, lastModified)
++            return pinned + others
++        }
++
++        /** The groups ordered by when a tab was last added to them, newest first. Pins are ignored. */
++        fun <T> sortByLastAdded(groups: List<T>, id: (T) -> String, lastModified: (T) -> Long): List<T> =
++            groups.sortedByDescending { addedAt[id(it)] ?: lastModified(it) }
++    }
++
++    private val addPrefs: SharedPreferences =
++        context.getSharedPreferences(ADD_PREFS_NAME, Context.MODE_PRIVATE)
++    private val pinPrefs: SharedPreferences =
++        context.getSharedPreferences(PIN_PREFS_NAME, Context.MODE_PRIVATE)
++
++    private val _state = MutableStateFlow(State(addedAt = addPrefs.longs(), pinnedAt = pinPrefs.longs()))
++
++    /** The current order data. Emits whenever a group is added to, pinned or unpinned. */
++    val state: StateFlow<State> = _state.asStateFlow()
++
++    /** Moves the group with [groupId] to the top of the unpinned groups, because a tab was just added to it. */
++    fun recordAdd(groupId: String) {
++        synchronized(this) {
++            val now = System.currentTimeMillis()
++            addPrefs.edit().putLong(groupId, now).apply()
++            _state.value = _state.value.let { it.copy(addedAt = it.addedAt + (groupId to now)) }
++        }
++    }
++
++    /** Pins the group with [groupId] at the end of the pinned groups, or unpins it. */
++    fun setPinned(groupId: String, pinned: Boolean) {
++        synchronized(this) {
++            val current = _state.value
++            if (pinned == current.isPinned(groupId)) return
++            _state.value =
++                if (pinned) {
++                    val now = System.currentTimeMillis()
++                    pinPrefs.edit().putLong(groupId, now).apply()
++                    current.copy(pinnedAt = current.pinnedAt + (groupId to now))
++                } else {
++                    pinPrefs.edit().remove(groupId).apply()
++                    current.copy(pinnedAt = current.pinnedAt - groupId)
++                }
++        }
++    }
++
++    /**
++     * Brings the stored data in line with the groups that exist: groups seen for the first time get their starting
++     * place from [lastModified], and deleted groups are forgotten. Only writes when something changed.
++     *
++     * @param groups Every existing tab group, open or closed.
++     */
++    fun <T> sync(groups: List<T>, id: (T) -> String, lastModified: (T) -> Long) {
++        synchronized(this) {
++            val current = _state.value
++            val existingIds = groups.mapTo(HashSet()) { id(it) }
++            val unseen = groups.filter { id(it) !in current.addedAt }
++            val goneAdds = current.addedAt.keys.filter { it !in existingIds }
++            val gonePins = current.pinnedAt.keys.filter { it !in existingIds }
++            if (unseen.isEmpty() && goneAdds.isEmpty() && gonePins.isEmpty()) return
++
++            val addedAt = current.addedAt.toMutableMap()
++            addPrefs.edit().apply {
++                unseen.forEach {
++                    putLong(id(it), lastModified(it))
++                    addedAt[id(it)] = lastModified(it)
++                }
++                goneAdds.forEach {
++                    remove(it)
++                    addedAt.remove(it)
++                }
++                apply()
++            }
++            if (gonePins.isNotEmpty()) {
++                pinPrefs.edit().apply { gonePins.forEach { remove(it) } }.apply()
++            }
++            _state.value = State(addedAt = addedAt, pinnedAt = current.pinnedAt - gonePins.toSet())
++        }
++    }
++
++    companion object {
++        private const val ADD_PREFS_NAME = "firefox_plus_tab_group_add_recency"
++        private const val PIN_PREFS_NAME = "firefox_plus_tab_group_pins"
++
++        @Volatile private var instance: TabGroupOrder? = null
++
++        /** The app-wide [TabGroupOrder]. */
++        fun get(context: Context): TabGroupOrder =
++            instance
++                ?: synchronized(this) {
++                    instance ?: TabGroupOrder(context.applicationContext).also { instance = it }
++                }
++
++        private fun SharedPreferences.longs(): Map<String, Long> =
++            all.mapNotNull { (key, value) -> (value as? Long)?.let { key to it } }.toMap()
++    }
++}
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupRow.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupRow.kt
+index ec7cda4c..38541551 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupRow.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupRow.kt
+@@ -46,6 +46,7 @@ import org.mozilla.fenix.tabstray.data.TabGroupTheme
+ import org.mozilla.fenix.tabstray.data.TabsTrayItem
+ import org.mozilla.fenix.tabstray.data.createTab
+ import org.mozilla.fenix.tabstray.ui.tabitems.MediaPlaybackIndicator
++import org.mozilla.fenix.tabstray.ui.tabitems.PinnedGroupIcon
+ import org.mozilla.fenix.tabstray.ui.tabitems.TabsTrayItemSelectionState
+ import org.mozilla.fenix.tabstray.ui.tabitems.tablistItemThumbnailBorder
+ import org.mozilla.fenix.theme.FirefoxTheme
+@@ -140,12 +141,17 @@ private fun TabGroupTextContent(
+ 
+             Text(
+                 text = tabGroup.title,
+-                modifier = Modifier.clearAndSetSemantics {},
++                modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics {},
+                 color = MaterialTheme.colorScheme.onSurface,
+                 style = FirefoxTheme.typography.body1,
+                 maxLines = 1,
+                 overflow = TextOverflow.Ellipsis,
+             )
++
++            if (tabGroup.pinned) {
++                Spacer(modifier = Modifier.width(4.dp))
++                PinnedGroupIcon()
++            }
+         }
+ 
+         Spacer(modifier = Modifier.height(8.dp))
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsSnapshotMapper.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsSnapshotMapper.kt
+index 4fe10397..a28ea968 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsSnapshotMapper.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsSnapshotMapper.kt
+@@ -7,6 +7,7 @@ package org.mozilla.fenix.tabstray.data
+ import mozilla.components.feature.tabdata.coordinator.data.Tab
+ import mozilla.components.feature.tabdata.coordinator.data.TabGroup
+ import mozilla.components.feature.tabdata.coordinator.data.TabsSnapshot
++import org.mozilla.fenix.tabgroups.TabGroupOrder
+ 
+ /** A tab group while the display models are being constructed. */
+ private class MutableTabGroup(val metaData: TabGroup) {
+@@ -23,10 +24,13 @@ private class MutableTabGroup(val metaData: TabGroup) {
+  *
+  * Note that the precedence applied here is the Tab Manager's own: a tab which belongs to a tab group is displayed in
+  * that group and counted as a normal tab, even when it is inactive.
++ *
++ * @param groupOrder Firefox+: when set, the groups are listed first (pinned, then last added to) and the ungrouped
++ *   tabs after them, in their own order.
+  */
+-fun TabsSnapshot.toTabStorageUpdate(): TabStorageUpdate {
++fun TabsSnapshot.toTabStorageUpdate(groupOrder: TabGroupOrder.State? = null): TabStorageUpdate {
+     val tabGroups = tabGroups.associate { it.id to MutableTabGroup(metaData = it) }
+-    val normalItems: MutableList<Any> = mutableListOf()
++    var normalItems: MutableList<Any> = mutableListOf()
+     val inactiveTabs: MutableList<TabsTrayItem.Tab> = mutableListOf()
+     val groupsIncludedInNormalItems = hashSetOf<String>()
+     var normalTabCount = 0
+@@ -62,8 +66,23 @@ fun TabsSnapshot.toTabStorageUpdate(): TabStorageUpdate {
+         }
+     }
+ 
++    if (groupOrder != null) {
++        val groups =
++            groupOrder.sort(
++                groups = normalItems.filterIsInstance<MutableTabGroup>(),
++                id = { it.metaData.id },
++                lastModified = { it.metaData.lastModified },
++            )
++        normalItems = (groups + normalItems.filterIsInstance<TabsTrayItem.Tab>()).toMutableList()
++        selectedNormalItemIndex =
++            normalItems
++                .indexOfFirst { (it is MutableTabGroup && it.isFocused) || (it is TabsTrayItem.Tab && it.isFocused) }
++                .coerceAtLeast(0)
++    }
++
+     val displayPrivateTabs = privateTabs.map { it.toDisplayTab(selectedTabId = selectedTab?.id) }
+-    val (displayTabGroups, displayNormalItems) = generateDisplayModels(normalItems = normalItems, tabGroups = tabGroups)
++    val (displayTabGroups, displayNormalItems) =
++        generateDisplayModels(normalItems = normalItems, tabGroups = tabGroups, groupOrder = groupOrder)
+ 
+     return TabStorageUpdate(
+         selectedTabId = selectedTab?.id,
+@@ -116,6 +135,7 @@ private fun addToTabGroup(
+ private fun generateDisplayModels(
+     normalItems: List<Any>,
+     tabGroups: Map<String, MutableTabGroup>,
++    groupOrder: TabGroupOrder.State?,
+ ): Pair<List<TabsTrayItem.TabGroup>, List<TabsTrayItem>> {
+     val displayTabGroups = tabGroups.mapValues { (_, group) ->
+         TabsTrayItem.TabGroup(
+@@ -127,6 +147,7 @@ private fun generateDisplayModels(
+             lastModified = group.metaData.lastModified,
+             isFocused = group.isFocused,
+             initialScrollIndex = group.initialScrollIndex,
++            pinned = groupOrder?.isPinned(group.metaData.id) == true,
+         )
+     }
+     val displayNormalItems = normalItems.mapNotNull { item ->
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsTrayItem.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsTrayItem.kt
+index 764ff2e7..64e27d94 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsTrayItem.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsTrayItem.kt
+@@ -100,6 +100,7 @@ sealed interface TabsTrayItem {
+      * @property isFocused Whether the tab is focused. This is only set when the tab data model is generated.
+      * @property initialScrollIndex The index to open the tab group to when first expanded. This is only set when the
+      *   tab data model is generated.
++     * @property pinned Firefox+: whether the group is pinned to the top of the tab list.
+      */
+     @Immutable
+     data class TabGroup(
+@@ -111,6 +112,7 @@ sealed interface TabsTrayItem {
+         val lastModified: Long = 0L,
+         override val isFocused: Boolean = false,
+         val initialScrollIndex: Int = 0,
++        val pinned: Boolean = false,
+     ) : TabsTrayItem {
+         override val isHomepageItem: Boolean = false
+         override val isMediaActive: Boolean
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
+index 38748c25..a85dde92 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
+@@ -8,8 +8,10 @@ import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.flow.collectLatest
++import kotlinx.coroutines.flow.combine
+ import kotlinx.coroutines.flow.filterNotNull
+ import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ import mozilla.components.browser.state.store.BrowserStore
+@@ -22,6 +24,7 @@ import mozilla.components.lib.state.Middleware
+ import mozilla.components.lib.state.Store
+ import mozilla.components.support.base.log.logger.Logger
+ import org.mozilla.fenix.components.usecases.FenixBrowserUseCases
++import org.mozilla.fenix.tabgroups.TabGroupOrder
+ import org.mozilla.fenix.tabstray.data.TabGroupTheme
+ import org.mozilla.fenix.tabstray.data.TabsTrayItem
+ import org.mozilla.fenix.tabstray.data.toTabStorageUpdate
+@@ -50,6 +53,7 @@ private enum class GestureItem {
+  * @param fenixBrowserUseCases The [FenixBrowserUseCases] used to add a homepage tab for starter tab groups.
+  * @param scope The [CoroutineScope] for running the tab data updates off of the main thread.
+  * @param mainScope The [CoroutineScope] used for returning to the main thread.
++ * @param tabGroupOrder Firefox+: the [TabGroupOrder] the groups are listed in. Null keeps Firefox's own order.
+  */
+ class TabStorageMiddleware(
+     private val tabDataCoordinator: TabDataCoordinator,
+@@ -60,6 +64,7 @@ class TabStorageMiddleware(
+     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
+     private val mainScope: CoroutineScope = CoroutineScope(Dispatchers.Main),
+     private val onDuplicatesSorted: (Int) -> Unit = {},
++    private val tabGroupOrder: TabGroupOrder? = null,
+ ) : Middleware<TabsTrayState, TabsTrayAction> {
+ 
+     private val logger = Logger(tag = "TabStorageMiddleware")
+@@ -91,9 +96,28 @@ class TabStorageMiddleware(
+                 // Set up the tab data observer and set the Flow collection to the lifetime of main scope
+                 // Firefox+: only the newest data is turned into a tab list. A rebuild still running when newer data
+                 // arrives is dropped instead of finishing and redrawing the tray with outdated tabs.
++                // Firefox+: the tab list is also rebuilt when a group is pinned, unpinned or added to.
+                 mainScope.launch {
+-                    tabDataCoordinator.tabsSnapshot.filterNotNull().collectLatest { snapshot ->
+-                        val tabStorageUpdate = withContext(Dispatchers.Default) { snapshot.toTabStorageUpdate() }
++                    val snapshots = tabDataCoordinator.tabsSnapshot.filterNotNull()
++                    val order = tabGroupOrder
++                    val updates =
++                        if (order == null) {
++                            snapshots.map { it to null }
++                        } else {
++                            combine(snapshots, order.state) { snapshot, orderState -> snapshot to orderState }
++                        }
++                    updates.collectLatest { (snapshot, orderState) ->
++                        val tabStorageUpdate =
++                            withContext(Dispatchers.Default) {
++                                if (order != null && snapshot.tabGroupsEnabled) {
++                                    order.sync(
++                                        groups = snapshot.tabGroups,
++                                        id = { it.id },
++                                        lastModified = { it.lastModified },
++                                    )
++                                }
++                                snapshot.toTabStorageUpdate(groupOrder = orderState)
++                            }
+ 
+                         store.dispatch(TabDataUpdateReceived(tabStorageUpdate = tabStorageUpdate))
+                     }
+@@ -114,6 +138,7 @@ class TabStorageMiddleware(
+                         .map { it.id }
+                 val selectedTabGroupIds =
+                     (store.state.mode.selectedTabGroups.map { it.id } + emptiedGroupIds).distinct() - action.groupId
++                tabGroupOrder?.recordAdd(action.groupId)
+ 
+                 scope.launch {
+                     addTabsToGroupWithDuplicates(groupId = action.groupId, tabIds = selectedTabIds)
+@@ -162,6 +187,7 @@ class TabStorageMiddleware(
+             // todo-bug-2069535: Hook up to the coordinator storage layer when it is ready
+             is TabGroupAction.TabAddedToNewTabGroup -> {}
+             is TabGroupAction.TabAddedToExistingTabGroup -> {
++                tabGroupOrder?.recordAdd(action.groupId)
+                 scope.launch {
+                     addTabsToGroupWithDuplicates(groupId = action.groupId, tabIds = listOf(action.tabId))
+                 }
+@@ -234,6 +260,7 @@ class TabStorageMiddleware(
+                     }
+                     // Source and target are groups
+                     source == GestureItem.TabGroup && target == GestureItem.TabGroup -> {
++                        tabGroupOrder?.recordAdd(action.destinationId)
+                         tabDataCoordinator.mergeTabGroups(
+                             sourceTabGroupId = action.sourceId,
+                             destinationTabGroupId = action.destinationId,
+@@ -241,6 +268,7 @@ class TabStorageMiddleware(
+                     }
+                     // Source is tab, target is group
+                     source == GestureItem.Tab && target == GestureItem.TabGroup -> {
++                        tabGroupOrder?.recordAdd(action.destinationId)
+                         tabDataCoordinator.addTabsToTabGroup(
+                             tabGroupId = action.destinationId,
+                             tabIds = listOf(action.sourceId),
+@@ -248,6 +276,7 @@ class TabStorageMiddleware(
+                     }
+                     // Source is group, target is tab
+                     source == GestureItem.TabGroup && target == GestureItem.Tab -> {
++                        tabGroupOrder?.recordAdd(action.sourceId)
+                         tabDataCoordinator.mergeTabGroupIntoTab(
+                             tabGroupId = action.sourceId,
+                             tabId = action.destinationId,
+@@ -315,6 +344,7 @@ class TabStorageMiddleware(
+                     }
+                 }
+             if (newGroupId != null) {
++                tabGroupOrder?.recordAdd(newGroupId)
+                 mainScope.launch {
+                     store.dispatch(TabGroupAction.NewGroupCreated(newGroupId))
+                 }
+@@ -339,6 +369,7 @@ class TabStorageMiddleware(
+                 theme = theme.toStorageValue(),
+                 tabIds = listOf(newTabId),
+             )
++        tabGroupOrder?.recordAdd(tabGroupId)
+         mainScope.launch {
+             store.dispatch(
+                 TabGroupAction.OpenCreatedTabGroup(
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
+index d9967964..e3589357 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
+@@ -103,6 +103,7 @@ import org.mozilla.fenix.tabgroups.DeleteTabGroupConfirmationDialog
+ import org.mozilla.fenix.tabgroups.EditTabGroup
+ import org.mozilla.fenix.tabgroups.ExpandedTabGroup
+ import org.mozilla.fenix.tabgroups.ExpandedTabGroupActions
++import org.mozilla.fenix.tabgroups.TabGroupOrder
+ import org.mozilla.fenix.tabgroups.UngroupTabGroupConfirmationDialog
+ import org.mozilla.fenix.tabstray.InactiveTabsBinding
+ import org.mozilla.fenix.tabstray.PbmLockStatusBinding
+@@ -822,6 +823,7 @@ class TabManagementFragment : Fragment() {
+                                     Toast.makeText(it, message, Toast.LENGTH_SHORT).show()
+                                 }
+                             },
++                            tabGroupOrder = TabGroupOrder.get(requireContext()),
+                         ),
+                         TabManagerUiStateStorageMiddleware(
+                             uiStateRepository =
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabitems/SharedTabItemUi.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabitems/SharedTabItemUi.kt
+index 9842e646..6a361400 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabitems/SharedTabItemUi.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabitems/SharedTabItemUi.kt
+@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.ripple
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.ReadOnlyComposable
++import androidx.compose.runtime.collectAsState
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+@@ -61,6 +62,7 @@ import mozilla.components.support.utils.ext.isLandscape
+ import mozilla.components.ui.colors.NovaColors
+ import mozilla.components.ui.icons.R as iconsR
+ import org.mozilla.fenix.R
++import org.mozilla.fenix.tabgroups.TabGroupOrder
+ import org.mozilla.fenix.tabstray.LocalTabManagementFeatureHelper
+ import org.mozilla.fenix.tabstray.TabsTrayTestTag
+ import org.mozilla.fenix.tabstray.data.TabsTrayItem
+@@ -263,6 +265,7 @@ val gridItemAspectRatio: Float
+  * @param onCloseTabGroupClick Invoked when the user clicks to close the tab group.
+  * @param onShareTabGroupClick Invoked when the user clicks to share the tab group.
+  * @param onUngroupTabGroupClick Invoked when the user clicks to ungroup the tab group.
++ * @param pinGroupId Firefox+: the ID of the group the menu offers Pin to top / Unpin for. Null leaves the item out.
+  */
+ @Composable
+ fun TabGroupMenuButton(
+@@ -274,8 +277,12 @@ fun TabGroupMenuButton(
+     onCloseTabGroupClick: () -> Unit,
+     onShareTabGroupClick: () -> Unit,
+     onUngroupTabGroupClick: () -> Unit,
++    pinGroupId: String? = null,
+ ) {
+     var showDropdownMenu by remember { mutableStateOf(false) }
++    val groupOrder = TabGroupOrder.get(LocalContext.current)
++    val orderState by groupOrder.state.collectAsState()
++    val pinned = pinGroupId?.let { orderState.isPinned(it) }
+     IconButton(
+         onClick = {
+             showDropdownMenu = true
+@@ -302,11 +309,23 @@ fun TabGroupMenuButton(
+                     includeUngroupOption =
+                         includeUngroupOption && LocalTabManagementFeatureHelper.current.ungroupTabGroupEnabled,
+                     ungroupTabGroup = onUngroupTabGroupClick,
++                    pinned = pinned,
++                    pinTabGroup = { pinGroupId?.let { groupOrder.setPinned(it, pinned != true) } },
+                 ),
+         )
+     }
+ }
+ 
++/** Firefox+: the pin shown next to the title of a group that is pinned to the top. */
++@Composable
++fun PinnedGroupIcon(modifier: Modifier = Modifier) {
++    Icon(
++        painter = painterResource(id = iconsR.drawable.mozac_ic_pin_fill_24),
++        contentDescription = "Pinned",
++        modifier = modifier.size(16.dp),
++    )
++}
++
+ /**
+  * The trailing dismiss/close button in the list presentation of tab tray items.
+  *
+@@ -342,6 +361,8 @@ private fun generateTabGroupMenuItems(
+     shareTabGroup: () -> Unit,
+     deleteTabGroup: () -> Unit,
+     ungroupTabGroup: () -> Unit,
++    pinned: Boolean? = null,
++    pinTabGroup: () -> Unit = {},
+ ): List<MenuItem> {
+     val editItem =
+         MenuItem.IconItem(
+@@ -380,6 +401,16 @@ private fun generateTabGroupMenuItems(
+             level = MenuItem.FixedItem.Level.Critical,
+         )
+     return buildList {
++        if (pinned != null) {
++            add(
++                MenuItem.IconItem(
++                    text = Text.String(if (pinned) "Unpin" else "Pin to top"),
++                    drawableRes =
++                        if (pinned) iconsR.drawable.mozac_ic_pin_slash_24 else iconsR.drawable.mozac_ic_pin_24,
++                    onClick = pinTabGroup,
++                )
++            )
++        }
+         add(editItem)
+         if (includeCloseOption) {
+             add(closeItem)
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
+index 4d08b2c7..5d502f4d 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
+@@ -1185,6 +1185,7 @@ private fun TabListItemContent(
+                             onCloseTabGroupClick = { onCloseTabGroupClick(tab) },
+                             onShareTabGroupClick = { onShareTabGroupClick(tab) },
+                             onUngroupTabGroupClick = { onUngroupTabGroupClick(tab) },
++                            pinGroupId = tab.id,
+                         )
+                     }
+                 },
+@@ -1719,6 +1720,7 @@ private fun ReorderableTabList(
+                                             onCloseTabGroupClick = { onCloseTabGroupClick(tab) },
+                                             onShareTabGroupClick = { onShareTabGroupClick(tab) },
+                                             onUngroupTabGroupClick = { onUngroupTabGroupClick(tab) },
++                                            pinGroupId = tab.id,
+                                         )
+                                     }
+                                 },

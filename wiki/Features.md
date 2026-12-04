@@ -33,6 +33,9 @@ Search button in the header of an open tab group. Back from search returns to th
 **Buttons at the bottom** · `0012`<br>
 An open tab group always opens at full height and closes with a single Back. Only the group's title stays at the top; search, the ⋯ menu and add tab sit in a bar at the bottom, and in selection mode the selection bar (✕, count, All/None, Move, Remove, To top, To end) is at the bottom too.
 
+**Groups sorted by last added, with pins** · `0018`<br>
+The tab tray lists groups by when you last added a tab to them, newest first, instead of where you left them; closing, reading, renaming or dragging tabs doesn't move a group. Groups you pin (⋯ menu → Pin to top) stay at the top in the order you pinned them and show a pin next to their name; Unpin returns them to the sorted list. Ungrouped tabs come after all groups, in their own order. Toolbar swipe follows the same order.
+
 **Add to group: grid** · `0010`<br>
 The Add to group sheet shows groups as a 2-column grid of tiles (group color bar, name on up to 2 lines, tab count), with New group as the first tile. Groups you last added tabs to come first; closing, reading or renaming tabs doesn't change the order.
 
@@ -50,7 +53,7 @@ Adding a tab to a group also pulls in every other copy of the same page (from an
 ## 🧭 Getting around
 
 **Toolbar swipe follows the tab tray** · `0007`<br>
-Toolbar swipe follows the tab tray order: through a group's tabs in group order, then on to the next group or tab. It stops at the first and last tab instead of wrapping around.
+Toolbar swipe follows the tab tray order: through a group's tabs in group order, then on to the next group or tab (with `0018`: pinned groups, then groups by last added, then ungrouped tabs). It stops at the first and last tab instead of wrapping around.
 
 **Fast scroller** · `0008`<br>
 Draggable scrollbar on the right edge of the tab list, in its own 24 dp lane: the tabs keep their width and move left into the side margin, so the scrollbar never sits on top of them. In the overview and inside open groups (list and grid view). Hold the thumb and drag to jump through hundreds of tabs.
