@@ -1,5 +1,5 @@
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
-index edfd9842..6e1c902e 100644
+index edfd9842..0eb90de3 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
 @@ -41,6 +41,7 @@ import mozilla.components.feature.contextmenu.R as contextMenuR
@@ -41,7 +41,7 @@ index edfd9842..6e1c902e 100644
              }
          }
 -        return order
-+        // Firefox+: same order as the tab tray, groups (pinned, then last added to) before the ungrouped tabs.
++        // Firefox+: same order as the tab tray, groups (pinned, then by last added) before the ungrouped tabs.
 +        val orderState = TabGroupOrder.get(context ?: return null).state.value
 +        val sortedGroups =
 +            orderState.sort(groups = groups.values.toList(), id = { it.id }, lastModified = { it.lastModified })
@@ -204,7 +204,7 @@ index 2b7a6839..19181629 100644
  }
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupOrder.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupOrder.kt
 new file mode 100644
-index 00000000..ba946937
+index 00000000..37323307
 --- /dev/null
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupOrder.kt
 @@ -0,0 +1,134 @@
@@ -224,9 +224,9 @@ index 00000000..ba946937
 + * Firefox+: the order tab groups are shown in.
 + *
 + * Pinned groups come first, in the order they were pinned (a new pin goes to the end of the pinned block). All other
-+ * groups follow, the group you last added a tab to first. Closing, reading, renaming or reordering tabs doesn't move a
++ * groups follow, like tabs: the group you last added a tab to goes to the end. Closing, reading, renaming or reordering tabs doesn't move a
 + * group. A group seen for the first time starts at Firefox's own last-change time for it, which also puts a freshly
-+ * created group on top.
++ * created group at the end.
 + *
 + * The add times are kept in the same place the Add to group sheet used before, so its order carries over.
 + */
@@ -243,10 +243,10 @@ index 00000000..ba946937
 +        /** Whether the group with [groupId] is pinned. */
 +        fun isPinned(groupId: String): Boolean = groupId in pinnedAt
 +
-+        /** Pinned groups first (in pin order), then the others, last added to first. */
++        /** Pinned groups first (in pin order), then the others, last added to at the end. */
 +        fun <T> sort(groups: List<T>, id: (T) -> String, lastModified: (T) -> Long): List<T> {
 +            val pinned = groups.filter { id(it) in pinnedAt }.sortedBy { pinnedAt[id(it)] }
-+            val others = sortByLastAdded(groups.filter { id(it) !in pinnedAt }, id, lastModified)
++            val others = sortByLastAdded(groups.filter { id(it) !in pinnedAt }, id, lastModified).asReversed()
 +            return pinned + others
 +        }
 +
@@ -265,7 +265,7 @@ index 00000000..ba946937
 +    /** The current order data. Emits whenever a group is added to, pinned or unpinned. */
 +    val state: StateFlow<State> = _state.asStateFlow()
 +
-+    /** Moves the group with [groupId] to the top of the unpinned groups, because a tab was just added to it. */
++    /** Moves the group with [groupId] to the end of the unpinned groups, because a tab was just added to it. */
 +    fun recordAdd(groupId: String) {
 +        synchronized(this) {
 +            val now = System.currentTimeMillis()
@@ -374,7 +374,7 @@ index ec7cda4c..38541551 100644
  
          Spacer(modifier = Modifier.height(8.dp))
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsSnapshotMapper.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsSnapshotMapper.kt
-index 4fe10397..a28ea968 100644
+index 4fe10397..19fd8981 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsSnapshotMapper.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/data/TabsSnapshotMapper.kt
 @@ -7,6 +7,7 @@ package org.mozilla.fenix.tabstray.data
@@ -390,8 +390,8 @@ index 4fe10397..a28ea968 100644
   * Note that the precedence applied here is the Tab Manager's own: a tab which belongs to a tab group is displayed in
   * that group and counted as a normal tab, even when it is inactive.
 + *
-+ * @param groupOrder Firefox+: when set, the groups are listed first (pinned, then last added to) and the ungrouped
-+ *   tabs after them, in their own order.
++ * @param groupOrder Firefox+: when set, the groups are listed first (pinned, then the others with the one last added
++ *   to at the end) and the ungrouped tabs after them, in their own order.
   */
 -fun TabsSnapshot.toTabStorageUpdate(): TabStorageUpdate {
 +fun TabsSnapshot.toTabStorageUpdate(groupOrder: TabGroupOrder.State? = null): TabStorageUpdate {

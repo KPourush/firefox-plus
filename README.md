@@ -121,7 +121,7 @@ Every change lives as a plain `git apply` patch in [`patches/`](patches), applie
 | `0015-recently-closed-1000.patch` | Recently closed keeps the last 1,000 closed tabs instead of 10. |
 | `0016-recently-closed-by-close-time.patch` | Recently closed is sorted by when each tab was closed instead of when it was last opened, so closing an old tab puts it at the top instead of the bottom (where it could be pruned straight away). |
 | `0017-center-current-tab.patch` | Opening the tab tray shows the current tab in the middle of the screen instead of at the bottom, in the overview and inside open groups (list and grid view). |
-| `0018-tab-group-order-and-pins.patch` | The tab tray lists groups by when you last added a tab to them, newest first, instead of where you left them; closing, reading, renaming or dragging tabs doesn't move a group. Groups you pin (⋯ menu → Pin to top) stay at the top in the order you pinned them and show a pin next to their name; Unpin returns them to the sorted list. Ungrouped tabs come after all groups, in their own order. Toolbar swipe follows the same order. |
+| `0018-tab-group-order-and-pins.patch` | The tab tray lists groups by when you last added a tab to them instead of where you left them, like tabs: the group you last added to goes to the end; closing, reading, renaming or dragging tabs doesn't move a group. Groups you pin (⋯ menu → Pin to top) stay at the top in the order you pinned them and show a pin next to their name; Unpin returns them to the sorted list. Ungrouped tabs come after all groups, in their own order. Toolbar swipe follows the same order. |
 
 </details>
 
