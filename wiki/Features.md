@@ -53,7 +53,7 @@ Adding a tab to a group also pulls in every other copy of the same page (from an
 ## 🧭 Getting around
 
 **Toolbar swipe follows the tab tray** · `0007`<br>
-Toolbar swipe follows the tab tray order: through a group's tabs in group order, then on to the next group or tab (with `0018`: pinned groups, then groups by last added, then ungrouped tabs). It stops at the first and last tab instead of wrapping around.
+Toolbar swipe follows the tab tray order: through a group's tabs in group order, then on to the next group or tab (with `0018`: pinned groups, then groups by last added, then ungrouped tabs). It stops at the first and last tab instead of wrapping around. Mozilla's tab groups strip (Firefox 162 and later), which would turn toolbar swipe off, is kept off.
 
 **Fast scroller** · `0008`<br>
 Draggable scrollbar on the right edge of the tab list, in its own 24 dp lane: the tabs keep their width and move left into the side margin, so the scrollbar never sits on top of them. In the overview and inside open groups (list and grid view). Hold the thumb and drag to jump through hundreds of tabs.

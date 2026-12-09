@@ -1,8 +1,8 @@
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt
-index 58371cb1..21d80c15 100644
+index bf44ed7e..acc28eae 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt
-@@ -47,6 +47,8 @@ object TabGroupFlowReducer {
+@@ -60,6 +60,8 @@ object TabGroupFlowReducer {
              is TabGroupAction.SelectedTabsAddedToGroup,
              is TabGroupAction.SelectedTabsRemovedFromGroup,
              is TabGroupAction.GroupTabsSelectionChanged,
@@ -10,12 +10,24 @@ index 58371cb1..21d80c15 100644
 +            is TabGroupAction.SortDuplicatesFinished,
              is TabGroupAction.TabClosed,
              is TabGroupAction.TabGroupClicked,
-             is TabGroupAction.ThemeChanged,
+             is TabGroupAction.AddToTabGroup,
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt
+index 24f1a307..c52e553f 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt
+@@ -83,6 +83,7 @@ class TabGroupFlowStorageMiddleware(
+             is TabGroupAction.UngroupConfirmed,
+             TabsTrayAction.InitAction,
+             is TabGroupAction.SelectedTabsRemovedFromGroup,
++            is TabGroupAction.SortDuplicatesClicked,
+             is TabsTrayAction.ReorderTabsTrayItem -> {}
+         }
+     }
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt
-index fa9d9812..89cc7034 100644
+index bb7027e5..e2c3728d 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt
-@@ -67,6 +67,8 @@ class TabGroupFlowTelemetryMiddleware : Middleware<TabGroupFlowState, TabGroupAc
+@@ -68,6 +68,8 @@ class TabGroupFlowTelemetryMiddleware : Middleware<TabGroupFlowState, TabGroupAc
              is TabGroupAction.SelectedTabsAddedToGroup,
              is TabGroupAction.SelectedTabsRemovedFromGroup,
              is TabGroupAction.GroupTabsSelectionChanged,
@@ -25,10 +37,10 @@ index fa9d9812..89cc7034 100644
              is TabGroupAction.TabGroupClicked,
              is TabGroupAction.UngroupRequested,
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt
-index 56b23abb..8681c604 100644
+index 28b7acb3..cdfc8a61 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt
-@@ -214,4 +214,10 @@ sealed interface TabGroupAction : TabsTrayAction {
+@@ -229,4 +229,10 @@ sealed interface TabGroupAction : TabsTrayAction {
          val group: TabsTrayItem.TabGroup,
          val selected: Boolean,
      ) : TabGroupAction
@@ -40,7 +52,7 @@ index 56b23abb..8681c604 100644
 +    data object SortDuplicatesFinished : TabGroupAction
  }
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
-index 4db5f040..464cb650 100644
+index 5799e4e0..3344845d 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
 @@ -8,11 +8,14 @@ import kotlinx.coroutines.CancellationException
@@ -78,9 +90,9 @@ index 4db5f040..464cb650 100644
      private val mainScope: CoroutineScope = CoroutineScope(Dispatchers.Main),
 +    private val onDuplicatesSorted: (Int) -> Unit = {},
  ) : Middleware<TabsTrayState, TabsTrayAction> {
+     private val tabGroupStorage = TabGroupStorage(tabDataCoordinator = tabDataCoordinator)
  
-     private val logger = Logger(tag = "TabStorageMiddleware")
-@@ -108,7 +116,7 @@ class TabStorageMiddleware(
+@@ -109,7 +117,7 @@ class TabStorageMiddleware(
                      (store.state.mode.selectedTabGroups.map { it.id } + emptiedGroupIds).distinct() - action.groupId
  
                  scope.launch {
@@ -89,8 +101,8 @@ index 4db5f040..464cb650 100644
  
                      // If group(s) were merged, delete them, but do NOT delete the destination group if it was also
                      // selected.
-@@ -155,7 +163,20 @@ class TabStorageMiddleware(
-             is TabGroupAction.TabAddedToNewTabGroup -> {}
+@@ -158,7 +166,20 @@ class TabStorageMiddleware(
+ 
              is TabGroupAction.TabAddedToExistingTabGroup -> {
                  scope.launch {
 -                    tabDataCoordinator.addTabsToTabGroup(tabGroupId = action.groupId, tabIds = listOf(action.tabId))
@@ -111,9 +123,9 @@ index 4db5f040..464cb650 100644
                  }
              }
  
-@@ -354,4 +375,129 @@ class TabStorageMiddleware(
-             tabIds = selectedTabIds,
-         )
+@@ -328,4 +349,129 @@ class TabStorageMiddleware(
+             )
+         }
      }
 +
 +    /**
@@ -242,7 +254,7 @@ index 4db5f040..464cb650 100644
 +    return url.substringBefore('#').trimEnd('/')
  }
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt
-index c5cf6ec7..36f1d5e5 100644
+index 6cf10a10..b5dc9c49 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt
 @@ -78,6 +78,8 @@ object TabGroupActionReducer {
@@ -267,18 +279,18 @@ index fba89eb6..ff2854cd 100644
  
      /** Drops the last entry of [TabsTrayState.backStack]. If [backStack] only has one entry, no changes occur. */
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-index 131f96c2..0adf12b5 100644
+index b25a775e..3cff7045 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-@@ -13,6 +13,7 @@ import android.view.Gravity
+@@ -10,6 +10,7 @@ import android.view.Gravity
  import android.view.LayoutInflater
  import android.view.View
  import android.view.ViewGroup
 +import android.widget.Toast
  import androidx.activity.compose.BackHandler
  import androidx.activity.result.ActivityResultLauncher
- import androidx.annotation.ColorInt
-@@ -790,8 +791,21 @@ class TabManagementFragment : Fragment() {
+ import androidx.annotation.UiThread
+@@ -753,8 +754,21 @@ class TabManagementFragment : Fragment() {
                          TabStorageMiddleware(
                              tabDataCoordinator = requireComponents.tabDataCoordinator,
                              tabGroupRepository = requireComponents.core.tabGroupRepository,
@@ -299,7 +311,7 @@ index 131f96c2..0adf12b5 100644
 +                            },
                          ),
                          TabManagerUiStateStorageMiddleware(
-                             uiStateRepository =
+                             uiStateRepository = requireComponents.core.tabManagerUiStateRepository,
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/fab/TabManagerFloatingToolbar.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/fab/TabManagerFloatingToolbar.kt
 index 126baf60..cd546c09 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/fab/TabManagerFloatingToolbar.kt

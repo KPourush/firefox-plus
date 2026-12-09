@@ -44,24 +44,25 @@ index b2c932ef..47da4584 100644
 +    return copy(backStack = backStack + TabManagerNavDestination.ExpandedTabGroup(group = focusedGroup))
 +}
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-index f2375133..66ee6666 100644
+index 0e3eb6c0..8ff00b57 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-@@ -119,6 +119,7 @@ import org.mozilla.fenix.tabstray.navigation.TabManagerNavDestination
- import org.mozilla.fenix.tabstray.redux.action.TabGroupAction
+@@ -112,6 +112,7 @@ import org.mozilla.fenix.tabstray.redux.action.TabGroupAction
  import org.mozilla.fenix.tabstray.redux.action.TabsTrayAction
+ import org.mozilla.fenix.tabstray.redux.ext.withExpandedTabGroup
  import org.mozilla.fenix.tabstray.redux.ext.withStorageUpdate
 +import org.mozilla.fenix.tabstray.redux.reducer.withFocusedTabGroupOpened
  import org.mozilla.fenix.tabstray.redux.middleware.CollectionsMigrationMiddleware
  import org.mozilla.fenix.tabstray.redux.middleware.TabManagerUiStateStorageMiddleware
  import org.mozilla.fenix.tabstray.redux.middleware.TabSearchMiddleware
-@@ -859,7 +860,9 @@ class TabManagementFragment : Fragment() {
+@@ -818,7 +819,10 @@ class TabManagementFragment : Fragment() {
                      ),
              )
  
--        return baseState.withStorageUpdate(storageUpdate = tabStorageUpdate)
-+        val initialState = baseState.withStorageUpdate(storageUpdate = tabStorageUpdate)
-+        // Firefox+: open the group of the current tab straight away.
+-        return baseState.withStorageUpdate(storageUpdate = tabStorageUpdate).withExpandedTabGroup(args.groupId)
++        val initialState =
++            baseState.withStorageUpdate(storageUpdate = tabStorageUpdate).withExpandedTabGroup(args.groupId)
++        // Firefox+: open the group of the current tab straight away (unless a specific group was asked for).
 +        return if (currentTabsSnapshot != null) initialState.withFocusedTabGroupOpened() else initialState
      }
  

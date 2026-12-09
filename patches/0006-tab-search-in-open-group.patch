@@ -53,16 +53,16 @@ index aa873ba0..9adb6921 100644
      }
  }
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-index 66ee6666..131f96c2 100644
+index 8ff00b57..b25a775e 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-@@ -603,6 +603,9 @@ class TabManagementFragment : Fragment() {
-             onExitSelectModeClick = {
-                 tabsTrayStore.dispatch(TabsTrayAction.ExitSelectMode)
-             },
-+            onSearchClick = {
-+                tabsTrayStore.dispatch(TabsTrayAction.TabSearchClicked)
-+            },
-             onSelectAllInGroupClick = {
-                 tabsTrayStore.dispatch(TabGroupAction.GroupTabsSelectionChanged(group = expandedGroup, selected = true))
-             },
+@@ -572,6 +572,9 @@ class TabManagementFragment : Fragment() {
+                     onExitSelectModeClick = {
+                         tabsTrayStore.dispatch(TabsTrayAction.ExitSelectMode)
+                     },
++                    onSearchClick = {
++                        tabsTrayStore.dispatch(TabsTrayAction.TabSearchClicked)
++                    },
+                     onSelectAllInGroupClick = {
+                         tabsTrayStore.dispatch(
+                             TabGroupAction.GroupTabsSelectionChanged(group = expandedGroup, selected = true),

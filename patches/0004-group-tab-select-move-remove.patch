@@ -124,10 +124,10 @@ index e7754841..c6ec21b8 100644
 +    val onRemoveSelectedFromGroupClick: () -> Unit = {},
  )
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt
-index 8930dfde..58371cb1 100644
+index d47fe796..bf44ed7e 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt
-@@ -45,6 +45,8 @@ object TabGroupFlowReducer {
+@@ -58,6 +58,8 @@ object TabGroupFlowReducer {
              is TabGroupAction.OpenCreatedTabGroup,
              is TabGroupAction.OpenTabGroupClicked,
              is TabGroupAction.SelectedTabsAddedToGroup,
@@ -135,12 +135,24 @@ index 8930dfde..58371cb1 100644
 +            is TabGroupAction.GroupTabsSelectionChanged,
              is TabGroupAction.TabClosed,
              is TabGroupAction.TabGroupClicked,
-             is TabGroupAction.ThemeChanged,
+             is TabGroupAction.AddToTabGroup,
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt
+index dc3f36e8..24f1a307 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt
+@@ -82,6 +82,7 @@ class TabGroupFlowStorageMiddleware(
+             is TabGroupAction.TabClosed,
+             is TabGroupAction.UngroupConfirmed,
+             TabsTrayAction.InitAction,
++            is TabGroupAction.SelectedTabsRemovedFromGroup,
+             is TabsTrayAction.ReorderTabsTrayItem -> {}
+         }
+     }
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt
-index b8592ec0..fa9d9812 100644
+index 56e7088a..bb7027e5 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt
-@@ -65,6 +65,8 @@ class TabGroupFlowTelemetryMiddleware : Middleware<TabGroupFlowState, TabGroupAc
+@@ -66,6 +66,8 @@ class TabGroupFlowTelemetryMiddleware : Middleware<TabGroupFlowState, TabGroupAc
              is TabGroupAction.OpenCreatedTabGroup,
              is TabGroupAction.OpenTabGroupClicked,
              is TabGroupAction.SelectedTabsAddedToGroup,
@@ -150,13 +162,13 @@ index b8592ec0..fa9d9812 100644
              is TabGroupAction.TabGroupClicked,
              is TabGroupAction.UngroupRequested,
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt
-index 18fc465c..56b23abb 100644
+index 93c9ee1c..28b7acb3 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt
-@@ -190,4 +190,28 @@ sealed interface TabGroupAction : TabsTrayAction {
+@@ -205,4 +205,28 @@ sealed interface TabGroupAction : TabsTrayAction {
  
-     /** Invoked when back navigation is requested. */
-     data object NavigateBackInvoked : TabGroupAction
+     /** Pushes enriched [TabsTrayItem.TabGroup] objects from a subscription to the store */
+     data class TabGroupsUpdated(val tabGroups: List<TabsTrayItem.TabGroup>) : TabGroupAction
 +
 +    /**
 +     * Fired when the user removes the selected tabs of an expanded Tab Group from that group.
@@ -183,7 +195,7 @@ index 18fc465c..56b23abb 100644
 +    ) : TabGroupAction
  }
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
-index 8caab8c9..4db5f040 100644
+index 5c27ec6d..5799e4e0 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
 @@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
@@ -209,7 +221,7 @@ index 8caab8c9..4db5f040 100644
      private val fenixBrowserUseCases: FenixBrowserUseCases,
      private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
      private val mainScope: CoroutineScope = CoroutineScope(Dispatchers.Main),
-@@ -93,7 +96,16 @@ class TabStorageMiddleware(
+@@ -94,7 +97,16 @@ class TabStorageMiddleware(
  
              is TabGroupAction.SelectedTabsAddedToGroup -> {
                  val selectedTabIds = store.state.mode.selectedTabs.map { it.id }
@@ -227,10 +239,10 @@ index 8caab8c9..4db5f040 100644
  
                  scope.launch {
                      tabDataCoordinator.addTabsToTabGroup(tabGroupId = action.groupId, tabIds = selectedTabIds)
-@@ -146,6 +158,16 @@ class TabStorageMiddleware(
-                     tabDataCoordinator.addTabsToTabGroup(tabGroupId = action.groupId, tabIds = listOf(action.tabId))
-                 }
-             }
+@@ -152,6 +164,16 @@ class TabStorageMiddleware(
+ 
+             // Only dispatched by the tab group flow
+             is TabGroupAction.TabMovedToExistingTabGroup -> {}
 +
 +            is TabGroupAction.SelectedTabsRemovedFromGroup -> {
 +                scope.launch {
@@ -245,7 +257,7 @@ index 8caab8c9..4db5f040 100644
      }
  
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt
-index b8c3ecab..c5cf6ec7 100644
+index 5c3201c7..6cf10a10 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt
 @@ -47,10 +47,46 @@ object TabGroupActionReducer {
@@ -298,10 +310,10 @@ index b8c3ecab..c5cf6ec7 100644
              is TabGroupAction.DeleteClicked ->
                  state.copy(backStack = state.backStack + DeleteTabGroupConfirmationDialog(group = action.group))
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-index 89b1d5f3..f2375133 100644
+index 542e2930..0e3eb6c0 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-@@ -416,6 +416,7 @@ class TabManagementFragment : Fragment() {
+@@ -408,6 +408,7 @@ class TabManagementFragment : Fragment() {
                      args = args,
                      handleTabClick = handleTabClick,
                      displayTabsInGrid = state.config.displayTabsInGrid,
@@ -309,7 +321,7 @@ index 89b1d5f3..f2375133 100644
                  )
              }
              entry<TabManagerNavDestination.DeleteTabGroupConfirmationDialog>(metadata = DialogSceneStrategy.dialog()) {
-@@ -541,6 +542,7 @@ class TabManagementFragment : Fragment() {
+@@ -533,6 +534,7 @@ class TabManagementFragment : Fragment() {
          args: TabManagerNavDestination.ExpandedTabGroup,
          handleTabClick: (TabsTrayItem.Tab) -> Unit,
          displayTabsInGrid: Boolean,
@@ -317,7 +329,63 @@ index 89b1d5f3..f2375133 100644
      ) {
          val expandedGroup by tabsTrayStore.observeTabGroup(tabGroup = args.group).collectAsState(initial = args.group)
          val expandedGroupDotColor = expandedGroup.theme.primary.toArgb()
-@@ -557,9 +559,19 @@ class TabManagementFragment : Fragment() {
+@@ -548,16 +550,74 @@ class TabManagementFragment : Fragment() {
+                 onTabClick = handleTabClick,
+                 onShareClick = { handleShareTabGroupClick(group = expandedGroup, dotColor = expandedGroupDotColor) },
+                 onAddNewTabCompleted = { tabManagerController.handleNavigateToHome() },
+-            )
++            ).let { shared ->
++                shared.copy(
++                    onItemClick = {
++                        if (it is TabsTrayItem.Tab && tabsTrayStore.state.mode is TabsTrayState.Mode.Select) {
++                            toggleTabSelection(it)
++                        } else {
++                            shared.onItemClick(it)
++                        }
++                    },
++                    onItemLongClick = {
++                        if (it is TabsTrayItem.Tab) {
++                            if (tabsTrayStore.state.mode is TabsTrayState.Mode.Select) {
++                                toggleTabSelection(it)
++                            } else {
++                                tabsTrayStore.dispatch(TabsTrayAction.TabItemLongClicked(it))
++                            }
++                        }
++                    },
++                    onExitSelectModeClick = {
++                        tabsTrayStore.dispatch(TabsTrayAction.ExitSelectMode)
++                    },
++                    onSelectAllInGroupClick = {
++                        tabsTrayStore.dispatch(
++                            TabGroupAction.GroupTabsSelectionChanged(group = expandedGroup, selected = true),
++                        )
++                    },
++                    onSelectNoneInGroupClick = {
++                        tabsTrayStore.dispatch(
++                            TabGroupAction.GroupTabsSelectionChanged(group = expandedGroup, selected = false),
++                        )
++                    },
++                    onMoveSelectedClick = {
++                        tabsTrayStore.dispatch(TabGroupAction.AddToTabGroup)
++                    },
++                    onRemoveSelectedFromGroupClick = {
++                        val groupTabIds = expandedGroup.tabs.map { it.id }.toSet()
++                        val tabIds = tabsTrayStore.state.mode.selectedTabs.map { it.id }.filter { it in groupTabIds }
++                        if (tabIds.isNotEmpty()) {
++                            tabsTrayStore.dispatch(
++                                TabGroupAction.SelectedTabsRemovedFromGroup(
++                                    groupId = expandedGroup.id,
++                                    tabIds = tabIds,
++                                    emptiesGroup = tabIds.size == groupTabIds.size,
++                                ),
++                            )
++                        }
++                    },
++                )
++            }
+ 
+         ExpandedTabGroup(
+             group = expandedGroup,
              actions = expandedGroupActions,
              displayTabsInGrid = displayTabsInGrid,
              itemInteractionHandler = itemInteractionHandler,
@@ -334,62 +402,10 @@ index 89b1d5f3..f2375133 100644
 +        }
 +    }
 +
-     private fun expandedTabGroupActions(
-         handleTabClick: (TabsTrayItem.Tab) -> Unit,
-         expandedGroup: TabsTrayItem.TabGroup,
-@@ -568,11 +580,50 @@ class TabManagementFragment : Fragment() {
-         return ExpandedTabGroupActions(
-             onItemClick = {
-                 when (it) {
--                    is TabsTrayItem.Tab -> handleTabClick(it)
-+                    is TabsTrayItem.Tab ->
-+                        if (tabsTrayStore.state.mode is TabsTrayState.Mode.Select) {
-+                            toggleTabSelection(it)
-+                        } else {
-+                            handleTabClick(it)
-+                        }
- 
-                     else -> {}
-                 }
-             },
-+            onItemLongClick = {
-+                if (it is TabsTrayItem.Tab) {
-+                    if (tabsTrayStore.state.mode is TabsTrayState.Mode.Select) {
-+                        toggleTabSelection(it)
-+                    } else {
-+                        tabsTrayStore.dispatch(TabsTrayAction.TabItemLongClicked(it))
-+                    }
-+                }
-+            },
-+            onExitSelectModeClick = {
-+                tabsTrayStore.dispatch(TabsTrayAction.ExitSelectMode)
-+            },
-+            onSelectAllInGroupClick = {
-+                tabsTrayStore.dispatch(TabGroupAction.GroupTabsSelectionChanged(group = expandedGroup, selected = true))
-+            },
-+            onSelectNoneInGroupClick = {
-+                tabsTrayStore.dispatch(TabGroupAction.GroupTabsSelectionChanged(group = expandedGroup, selected = false))
-+            },
-+            onMoveSelectedClick = {
-+                tabsTrayStore.dispatch(TabGroupAction.AddToTabGroup)
-+            },
-+            onRemoveSelectedFromGroupClick = {
-+                val groupTabIds = expandedGroup.tabs.map { it.id }.toSet()
-+                val tabIds = tabsTrayStore.state.mode.selectedTabs.map { it.id }.filter { it in groupTabIds }
-+                if (tabIds.isNotEmpty()) {
-+                    tabsTrayStore.dispatch(
-+                        TabGroupAction.SelectedTabsRemovedFromGroup(
-+                            groupId = expandedGroup.id,
-+                            tabIds = tabIds,
-+                            emptiesGroup = tabIds.size == groupTabIds.size,
-+                        )
-+                    )
-+                }
-+            },
-             onTabClose = { tab ->
-                 tabsTrayStore.dispatch(TabGroupAction.TabClosed(tab = tab, group = expandedGroup))
-             },
-@@ -734,6 +785,7 @@ class TabManagementFragment : Fragment() {
+     @Composable
+     private fun RenderTabsTray(
+         state: TabsTrayState,
+@@ -688,6 +748,7 @@ class TabManagementFragment : Fragment() {
                          TabSearchNavigationMiddleware(onSearchResultClicked = ::performTabClick),
                          TabStorageMiddleware(
                              tabDataCoordinator = requireComponents.tabDataCoordinator,

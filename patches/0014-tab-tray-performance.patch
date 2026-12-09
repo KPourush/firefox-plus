@@ -1,5 +1,5 @@
 diff --git a/mobile/android/android-components/components/feature/tabdata-coordinator/src/main/java/mozilla/components/feature/tabdata/coordinator/TabDataCoordinator.kt b/mobile/android/android-components/components/feature/tabdata-coordinator/src/main/java/mozilla/components/feature/tabdata/coordinator/TabDataCoordinator.kt
-index 0f512832..781b919f 100644
+index 83b2b696..cfe6d95d 100644
 --- a/mobile/android/android-components/components/feature/tabdata-coordinator/src/main/java/mozilla/components/feature/tabdata/coordinator/TabDataCoordinator.kt
 +++ b/mobile/android/android-components/components/feature/tabdata-coordinator/src/main/java/mozilla/components/feature/tabdata/coordinator/TabDataCoordinator.kt
 @@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
@@ -10,7 +10,7 @@ index 0f512832..781b919f 100644
  import kotlinx.coroutines.flow.combine
  import kotlinx.coroutines.flow.distinctUntilChanged
  import kotlinx.coroutines.flow.filterNotNull
-@@ -224,7 +225,9 @@ class DefaultTabDataCoordinator(
+@@ -231,7 +232,9 @@ class DefaultTabDataCoordinator(
  
      override fun initialize() {
          scope.launch {
@@ -68,7 +68,7 @@ index 4c4d7b6b..7e81ef77 100644
                  }
              }
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
-index b7db1787..38748c25 100644
+index 2e280509..07684d1c 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
 @@ -7,9 +7,11 @@ package org.mozilla.fenix.tabstray.redux.middleware
@@ -83,7 +83,7 @@ index b7db1787..38748c25 100644
  import mozilla.components.browser.state.store.BrowserStore
  import mozilla.components.feature.tabdata.coordinator.TabDataCoordinator
  import mozilla.components.feature.tabdata.coordinator.data.findTab
-@@ -87,15 +89,13 @@ class TabStorageMiddleware(
+@@ -88,15 +90,13 @@ class TabStorageMiddleware(
          when (action) {
              InitAction -> {
                  // Set up the tab data observer and set the Flow collection to the lifetime of main scope
@@ -104,7 +104,7 @@ index b7db1787..38748c25 100644
                      }
                  }
              }
-@@ -488,6 +488,10 @@ class TabStorageMiddleware(
+@@ -462,6 +462,10 @@ class TabStorageMiddleware(
                  duplicateSets.none { copies -> assignments[copies.maxBy { it.createdAt }.id] == groupId }
              }
  
@@ -115,7 +115,7 @@ index b7db1787..38748c25 100644
          duplicateSets.forEach { copies ->
              val sorted = copies.sortedByDescending { it.createdAt }
              val newest = sorted.first()
-@@ -495,13 +499,17 @@ class TabStorageMiddleware(
+@@ -469,13 +473,17 @@ class TabStorageMiddleware(
              sequenceTabsTogether(tabIds = older, targetTabId = newest.id)
              val groupId = assignments[newest.id]
              if (groupId != null) {

@@ -1,5 +1,5 @@
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
-index d9e862bc..edfd9842 100644
+index e9cffff3..d7a99d70 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
 @@ -207,6 +207,26 @@ class BrowserFragment : BaseBrowserFragment(), UserInteractionHandler, SystemIns
@@ -27,9 +27,9 @@ index d9e862bc..edfd9842 100644
 +    }
 +
      private fun setupToolbarSwipeBehavior(settings: Settings, components: Components) {
-         if (!settings.isTabStripEnabled && settings.isSwipeToolbarToSwitchTabsEnabled) {
-             binding.gestureLayout.addGestureListener(
-@@ -218,6 +238,7 @@ class BrowserFragment : BaseBrowserFragment(), UserInteractionHandler, SystemIns
+         if (
+             !settings.isTabStripEnabled &&
+@@ -222,6 +242,7 @@ class BrowserFragment : BaseBrowserFragment(), UserInteractionHandler, SystemIns
                      navBarLayoutRect = { browserNavigationBar?.layout?.getRectWithScreenLocation() },
                      store = components.core.store,
                      selectTabUseCase = components.useCases.tabsUseCases.selectTab,
@@ -84,3 +84,18 @@ index ee3f5a7c..cc047add 100644
              }
  
          val currentIndex = tabs.indexOfFirst { it.id == currentTab.id }
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/TabManagementFeatureHelper.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/TabManagementFeatureHelper.kt
+index 42479d25..02647068 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/TabManagementFeatureHelper.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/TabManagementFeatureHelper.kt
+@@ -57,8 +57,9 @@ data object DefaultTabManagementFeatureHelper : TabManagementFeatureHelper {
+     override val tabGroupsOnboardingEnabled: Boolean
+         get() = Config.channel.isDebug || FxNimbus.features.tabGroupsOnboarding.value().enabled
+ 
++    // Firefox+: Mozilla's tab groups strip turns off toolbar swipe, so it is kept off.
+     override val tabGroupsStripEnabled: Boolean
+-        get() = FxNimbus.features.tabGroupsStrip.value().enabled
++        get() = false
+ 
+     // Opt in via Secret Settings. Defaulting this on adds a browser menu row that pushes Print out
+     // of the main menu's visible area, which the Print UI tests rely on.

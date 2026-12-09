@@ -190,10 +190,10 @@ index 00000000..92a5352b
 +        }
 +}
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
-index 4db06b68..c976a931 100644
+index acf158f8..f7894f84 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
-@@ -599,6 +599,7 @@ private fun ReorderableTabGrid(
+@@ -597,6 +597,7 @@ private fun ReorderableTabGrid(
              columns = GridCells.Fixed(count = columns),
              modifier =
                  modifier
@@ -201,7 +201,7 @@ index 4db06b68..c976a931 100644
                      .fillMaxSize()
                      .thenConditional(
                          Modifier.detectGridPressAndDragGestures(
-@@ -614,7 +615,7 @@ private fun ReorderableTabGrid(
+@@ -612,7 +613,7 @@ private fun ReorderableTabGrid(
                          testTag = TabsTrayTestTag.TAB_GRID
                      },
              state = gridState,
@@ -210,7 +210,7 @@ index 4db06b68..c976a931 100644
              verticalArrangement = Arrangement.spacedBy(space = spacing),
              horizontalArrangement = Arrangement.spacedBy(space = horizontalGridPadding),
          ) {
-@@ -754,14 +755,14 @@ private fun InteractableTabGrid(
+@@ -752,14 +753,14 @@ private fun InteractableTabGrid(
          LazyVerticalGrid(
              columns = GridCells.Fixed(count = columns),
              modifier =
@@ -227,7 +227,7 @@ index 4db06b68..c976a931 100644
              verticalArrangement = Arrangement.spacedBy(space = spacing),
              horizontalArrangement = Arrangement.spacedBy(space = horizontalGridPadding),
          ) {
-@@ -1284,8 +1285,12 @@ private fun InteractableTabList(
+@@ -1270,8 +1271,12 @@ private fun InteractableTabList(
          LazyColumn(
              modifier =
                  modifier
@@ -241,7 +241,7 @@ index 4db06b68..c976a931 100644
                      .background(MaterialTheme.colorScheme.surface)
                      .semantics {
                          testTag = TabsTrayTestTag.TAB_LIST
-@@ -1607,8 +1612,12 @@ private fun ReorderableTabList(
+@@ -1587,8 +1592,12 @@ private fun ReorderableTabList(
          LazyColumn(
              modifier =
                  modifier

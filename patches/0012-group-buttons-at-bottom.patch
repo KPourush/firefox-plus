@@ -191,10 +191,10 @@ index ed3771bd..6588a202 100644
                  )
                  .wrapContentHeight()
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-index 670a975d..62704645 100644
+index 2853c076..ee024f5a 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-@@ -388,7 +388,6 @@ class TabManagementFragment : Fragment() {
+@@ -380,7 +380,6 @@ class TabManagementFragment : Fragment() {
          trackersBlockedCount: Int?,
          handleTabClick: (TabsTrayItem.Tab) -> Unit,
      ): (TabManagerNavDestination) -> NavEntry<TabManagerNavDestination> {
@@ -202,7 +202,7 @@ index 670a975d..62704645 100644
          val resources = LocalResources.current
          return entryProvider {
              entry<TabManagerNavDestination.Root> {
-@@ -405,12 +404,13 @@ class TabManagementFragment : Fragment() {
+@@ -397,12 +396,13 @@ class TabManagementFragment : Fragment() {
                  )
              }
              entry<TabManagerNavDestination.ExpandedTabGroup>(

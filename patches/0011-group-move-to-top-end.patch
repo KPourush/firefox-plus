@@ -261,10 +261,10 @@ index 1f6f5c55..ed3771bd 100644
      val onSearchClick: () -> Unit = {},
  )
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt
-index 21d80c15..e2d25517 100644
+index acc28eae..b64dedd1 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowReducer.kt
-@@ -47,6 +47,7 @@ object TabGroupFlowReducer {
+@@ -60,6 +60,7 @@ object TabGroupFlowReducer {
              is TabGroupAction.SelectedTabsAddedToGroup,
              is TabGroupAction.SelectedTabsRemovedFromGroup,
              is TabGroupAction.GroupTabsSelectionChanged,
@@ -272,11 +272,23 @@ index 21d80c15..e2d25517 100644
              is TabGroupAction.SortDuplicatesClicked,
              is TabGroupAction.SortDuplicatesFinished,
              is TabGroupAction.TabClosed,
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt
+index c52e553f..eadcb879 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowStorageMiddleware.kt
+@@ -84,6 +84,7 @@ class TabGroupFlowStorageMiddleware(
+             TabsTrayAction.InitAction,
+             is TabGroupAction.SelectedTabsRemovedFromGroup,
+             is TabGroupAction.SortDuplicatesClicked,
++            is TabGroupAction.SelectedTabsMovedWithinGroup,
+             is TabsTrayAction.ReorderTabsTrayItem -> {}
+         }
+     }
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt
-index 89cc7034..eb362a42 100644
+index e2c3728d..d60df538 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowTelemetryMiddleware.kt
-@@ -67,6 +67,7 @@ class TabGroupFlowTelemetryMiddleware : Middleware<TabGroupFlowState, TabGroupAc
+@@ -68,6 +68,7 @@ class TabGroupFlowTelemetryMiddleware : Middleware<TabGroupFlowState, TabGroupAc
              is TabGroupAction.SelectedTabsAddedToGroup,
              is TabGroupAction.SelectedTabsRemovedFromGroup,
              is TabGroupAction.GroupTabsSelectionChanged,
@@ -285,10 +297,10 @@ index 89cc7034..eb362a42 100644
              is TabGroupAction.SortDuplicatesFinished,
              is TabGroupAction.TabClosed,
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt
-index 8681c604..1e9ce122 100644
+index cdfc8a61..a4e3a983 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/action/TabGroupAction.kt
-@@ -220,4 +220,17 @@ sealed interface TabGroupAction : TabsTrayAction {
+@@ -235,4 +235,17 @@ sealed interface TabGroupAction : TabsTrayAction {
  
      /** Fired when sorting duplicate tabs has finished. */
      data object SortDuplicatesFinished : TabGroupAction
@@ -307,12 +319,12 @@ index 8681c604..1e9ce122 100644
 +    ) : TabGroupAction, TabsStorageAction
  }
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
-index 464cb650..b7db1787 100644
+index 3344845d..2e280509 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
-@@ -180,6 +180,19 @@ class TabStorageMiddleware(
-                 }
-             }
+@@ -186,6 +186,19 @@ class TabStorageMiddleware(
+             // Only dispatched by the tab group flow
+             is TabGroupAction.TabMovedToExistingTabGroup -> {}
  
 +            is TabGroupAction.SelectedTabsMovedWithinGroup -> {
 +                val movedIds = action.tabIds.toSet()
@@ -330,7 +342,7 @@ index 464cb650..b7db1787 100644
              is TabGroupAction.SelectedTabsRemovedFromGroup -> {
                  scope.launch {
                      if (action.emptiesGroup) {
-@@ -501,3 +514,7 @@ private fun duplicateKey(url: String): String? {
+@@ -475,3 +488,7 @@ private fun duplicateKey(url: String): String? {
      if (url.isBlank() || url.startsWith("about:")) return null
      return url.substringBefore('#').trimEnd('/')
  }
@@ -339,7 +351,7 @@ index 464cb650..b7db1787 100644
 +private fun TabsTrayState.tabIdsForGroup(groupId: String): List<String> =
 +    tabGroupState.groups.find { it.id == groupId }?.tabs?.map { it.id } ?: emptyList()
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt
-index 36f1d5e5..1c65dd53 100644
+index b5dc9c49..e2687995 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/reducer/TabGroupActionReducer.kt
 @@ -80,6 +80,7 @@ object TabGroupActionReducer {
@@ -351,10 +363,19 @@ index 36f1d5e5..1c65dd53 100644
                  state.copy(
                      mode = TabsTrayState.Mode.Normal,
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-index 0adf12b5..670a975d 100644
+index 3cff7045..2853c076 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-@@ -565,6 +565,17 @@ class TabManagementFragment : Fragment() {
+@@ -589,6 +589,8 @@ class TabManagementFragment : Fragment() {
+                     onMoveSelectedClick = {
+                         tabsTrayStore.dispatch(TabGroupAction.AddToTabGroup)
+                     },
++                    onMoveSelectedToStartClick = { moveSelectedWithinGroup(expandedGroup, toStart = true) },
++                    onMoveSelectedToEndClick = { moveSelectedWithinGroup(expandedGroup, toStart = false) },
+                     onRemoveSelectedFromGroupClick = {
+                         val groupTabIds = expandedGroup.tabs.map { it.id }.toSet()
+                         val tabIds = tabsTrayStore.state.mode.selectedTabs.map { it.id }.filter { it in groupTabIds }
+@@ -614,6 +616,17 @@ class TabManagementFragment : Fragment() {
          )
      }
  
@@ -372,20 +393,11 @@ index 0adf12b5..670a975d 100644
      private fun toggleTabSelection(tab: TabsTrayItem.Tab) {
          val existing = tabsTrayStore.state.mode.selectedTabs.firstOrNull { it.id == tab.id }
          if (existing != null) {
-@@ -616,6 +627,8 @@ class TabManagementFragment : Fragment() {
-             onMoveSelectedClick = {
-                 tabsTrayStore.dispatch(TabGroupAction.AddToTabGroup)
-             },
-+            onMoveSelectedToStartClick = { moveSelectedWithinGroup(expandedGroup, toStart = true) },
-+            onMoveSelectedToEndClick = { moveSelectedWithinGroup(expandedGroup, toStart = false) },
-             onRemoveSelectedFromGroupClick = {
-                 val groupTabIds = expandedGroup.tabs.map { it.id }.toSet()
-                 val tabIds = tabsTrayStore.state.mode.selectedTabs.map { it.id }.filter { it in groupTabIds }
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
-index c976a931..85be7b0e 100644
+index f7894f84..aef9884a 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
-@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableStateOf
+@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
  import androidx.compose.runtime.remember
  import androidx.compose.runtime.setValue
  import androidx.compose.runtime.snapshotFlow
@@ -393,7 +405,7 @@ index c976a931..85be7b0e 100644
  import androidx.compose.runtime.toMutableStateList
  import androidx.compose.runtime.withFrameNanos
  import androidx.compose.ui.Alignment
-@@ -554,6 +555,8 @@ private fun ReorderableTabGrid(
+@@ -552,6 +553,8 @@ private fun ReorderableTabGrid(
      onPrivacyReportTapped: (() -> Unit)? = null,
  ) {
      val gridState = rememberLazyGridState()
@@ -402,7 +414,7 @@ index c976a931..85be7b0e 100644
      val tabGridBottomPadding = dimensionResource(id = R.dimen.tab_tray_grid_bottom_padding)
      val spacing = FirefoxTheme.layout.space.static200
      val navigationBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-@@ -690,6 +693,8 @@ private fun InteractableTabGrid(
+@@ -688,6 +691,8 @@ private fun InteractableTabGrid(
      dragProcessingState: TabsTrayState.DragProcessingState,
  ) {
      val gridState = rememberLazyGridState()
@@ -411,7 +423,7 @@ index c976a931..85be7b0e 100644
      val tabGridBottomPadding = dimensionResource(id = R.dimen.tab_tray_grid_bottom_padding)
      val spacing = FirefoxTheme.layout.space.static200
      val navigationBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-@@ -1220,6 +1225,8 @@ private fun InteractableTabList(
+@@ -1206,6 +1211,8 @@ private fun InteractableTabList(
      dragProcessingState: TabsTrayState.DragProcessingState,
  ) {
      val state = rememberLazyListState()
@@ -420,7 +432,7 @@ index c976a931..85be7b0e 100644
      val tabListBottomPadding = dimensionResource(id = R.dimen.tab_tray_list_bottom_padding)
      TabLayoutScrollHelper(
          state = state,
-@@ -1561,6 +1568,8 @@ private fun ReorderableTabList(
+@@ -1541,6 +1548,8 @@ private fun ReorderableTabList(
      onPrivacyReportTapped: (() -> Unit)? = null,
  ) {
      val state = rememberLazyListState()
@@ -429,7 +441,7 @@ index c976a931..85be7b0e 100644
      val tabListBottomPadding = dimensionResource(id = R.dimen.tab_tray_list_bottom_padding)
  
      TabLayoutScrollHelper(
-@@ -2215,3 +2224,14 @@ private fun Modifier.drawHorizontalReorderIndicator(
+@@ -2195,3 +2204,14 @@ private fun Modifier.drawHorizontalReorderIndicator(
          }
      )
  }

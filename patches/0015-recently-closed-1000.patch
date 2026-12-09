@@ -1,8 +1,8 @@
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/Core.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/Core.kt
-index f41f6dcd..2c13ba0a 100644
+index 6d425f1a..c7a50383 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/Core.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/Core.kt
-@@ -773,7 +773,8 @@ class Core(
+@@ -792,7 +792,8 @@ class Core(
  
      companion object {
          private const val KEY_STORAGE_NAME = "core_prefs"

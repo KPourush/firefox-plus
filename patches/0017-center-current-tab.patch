@@ -1,8 +1,8 @@
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
-index 85be7b0e..4d08b2c7 100644
+index aef9884a..2be5f530 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabpage/TabLayout.kt
-@@ -497,7 +497,8 @@ private fun TabLayoutScrollHelper(
+@@ -495,7 +495,8 @@ private fun TabLayoutScrollHelper(
                  viewportHeight > 0 && itemHeight > 0
              }
              .let { (viewportHeight, itemHeight) ->
