@@ -1,0 +1,230 @@
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupOrder.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupOrder.kt
+index 37323307..05eb9fd8 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupOrder.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/TabGroupOrder.kt
+@@ -19,27 +19,46 @@ import kotlinx.coroutines.flow.asStateFlow
+  * created group at the end.
+  *
+  * The add times are kept in the same place the Add to group sheet used before, so its order carries over.
++ *
++ * A group can also be dragged to another place in the tab tray. It then stays where it was dropped until a tab is added
++ * to it, while groups added to later still go after it. Dragging only changes the tab tray (and toolbar swipe), not the
++ * Add to group sheet. Unpinned groups can't be dragged into the pinned block and pinned groups can't leave it; a group
++ * dragged below the last group becomes the last group.
+  */
+ class TabGroupOrder private constructor(context: Context) {
+ 
+     /**
+      * @property addedAt Group ID -> when a tab was last added to it.
+      * @property pinnedAt Group ID -> when it was pinned. Only pinned groups are listed.
++     * @property movedTo Group ID -> where it was dragged to in the tab tray. Replaces its add time (or, for a pinned
++     *   group, its pin time) in the tray's order. Cleared when a tab is added to it (unpinned only), or it's pinned or
++     *   unpinned.
+      */
+     data class State(
+         val addedAt: Map<String, Long> = emptyMap(),
+         val pinnedAt: Map<String, Long> = emptyMap(),
++        val movedTo: Map<String, Double> = emptyMap(),
+     ) {
+         /** Whether the group with [groupId] is pinned. */
+         fun isPinned(groupId: String): Boolean = groupId in pinnedAt
+ 
+         /** Pinned groups first (in pin order), then the others, last added to at the end. */
+         fun <T> sort(groups: List<T>, id: (T) -> String, lastModified: (T) -> Long): List<T> {
+-            val pinned = groups.filter { id(it) in pinnedAt }.sortedBy { pinnedAt[id(it)] }
+-            val others = sortByLastAdded(groups.filter { id(it) !in pinnedAt }, id, lastModified).asReversed()
++            val pinned = groups.filter { id(it) in pinnedAt }.sortedBy { trayKey(id(it), lastModified(it)) }
++            val others =
++                groups
++                    .filter { id(it) !in pinnedAt }
++                    .sortedByDescending { trayKey(id(it), lastModified(it)) }
++                    .asReversed()
+             return pinned + others
+         }
+ 
++        /** Where the group with [groupId] sorts within its block (pinned or not) in the tab tray. */
++        internal fun trayKey(groupId: String, lastModified: Long): Double =
++            movedTo[groupId]
++                ?: pinnedAt[groupId]?.toDouble()
++                ?: (addedAt[groupId] ?: lastModified).toDouble()
++
+         /** The groups ordered by when a tab was last added to them, newest first. Pins are ignored. */
+         fun <T> sortByLastAdded(groups: List<T>, id: (T) -> String, lastModified: (T) -> Long): List<T> =
+             groups.sortedByDescending { addedAt[id(it)] ?: lastModified(it) }
+@@ -49,10 +68,19 @@ class TabGroupOrder private constructor(context: Context) {
+         context.getSharedPreferences(ADD_PREFS_NAME, Context.MODE_PRIVATE)
+     private val pinPrefs: SharedPreferences =
+         context.getSharedPreferences(PIN_PREFS_NAME, Context.MODE_PRIVATE)
+-
+-    private val _state = MutableStateFlow(State(addedAt = addPrefs.longs(), pinnedAt = pinPrefs.longs()))
+-
+-    /** The current order data. Emits whenever a group is added to, pinned or unpinned. */
++    private val movePrefs: SharedPreferences =
++        context.getSharedPreferences(MOVE_PREFS_NAME, Context.MODE_PRIVATE)
++
++    private val _state =
++        MutableStateFlow(
++            State(
++                addedAt = addPrefs.longs(),
++                pinnedAt = pinPrefs.longs(),
++                movedTo = movePrefs.longs().mapValues { (_, bits) -> Double.fromBits(bits) },
++            ),
++        )
++
++    /** The current order data. Emits whenever a group is added to, pinned, unpinned or dragged. */
+     val state: StateFlow<State> = _state.asStateFlow()
+ 
+     /** Moves the group with [groupId] to the end of the unpinned groups, because a tab was just added to it. */
+@@ -60,7 +88,67 @@ class TabGroupOrder private constructor(context: Context) {
+         synchronized(this) {
+             val now = System.currentTimeMillis()
+             addPrefs.edit().putLong(groupId, now).apply()
+-            _state.value = _state.value.let { it.copy(addedAt = it.addedAt + (groupId to now)) }
++            val current = _state.value
++            // A pinned group keeps the place it was dragged to among the pins; an unpinned one goes to the end.
++            val clearMove = groupId in current.movedTo && !current.isPinned(groupId)
++            if (clearMove) movePrefs.edit().remove(groupId).apply()
++            _state.value =
++                current.copy(
++                    addedAt = current.addedAt + (groupId to now),
++                    movedTo = if (clearMove) current.movedTo - groupId else current.movedTo,
++                )
++        }
++    }
++
++    /**
++     * Moves the group with [sourceId] one step during a drag in the tab tray: directly before or after [targetId]
++     * (after when [placeAfter]). The group stays within its block: dropped on a group of the other block it goes to
++     * the edge next to that block, and dropped on an ungrouped tab ([targetIsGroup] false) it becomes the last group of
++     * its block. Nothing changes when the group is already there.
++     *
++     * @param groups Every existing tab group, open or closed.
++     */
++    @Suppress("CyclomaticComplexMethod", "ReturnCount")
++    fun <T> recordMove(
++        groups: List<T>,
++        id: (T) -> String,
++        lastModified: (T) -> Long,
++        sourceId: String,
++        targetId: String,
++        targetIsGroup: Boolean,
++        placeAfter: Boolean,
++    ) {
++        synchronized(this) {
++            val current = _state.value
++            val modified = groups.associate { id(it) to lastModified(it) }
++            if (sourceId !in modified || sourceId == targetId) return
++            val sourcePinned = current.isPinned(sourceId)
++            val block =
++                current.sort(groups, id, lastModified).map(id).filter { current.isPinned(it) == sourcePinned }
++            val rest = block - sourceId
++            val insertAt =
++                when {
++                    targetIsGroup && targetId in rest -> rest.indexOf(targetId) + if (placeAfter) 1 else 0
++                    // A group of the other block: unpinned groups stop below the pins, pinned ones above the others.
++                    targetIsGroup -> if (sourcePinned) rest.size else 0
++                    // An ungrouped tab: below every group.
++                    else -> rest.size
++                }
++            if (insertAt == block.indexOf(sourceId)) return
++
++            val key = { groupId: String -> current.trayKey(groupId, modified.getValue(groupId)) }
++            val before = rest.getOrNull(insertAt - 1)?.let(key)
++            val after = rest.getOrNull(insertAt)?.let(key)
++            val newKey =
++                when {
++                    before == null -> after?.minus(1.0) ?: return
++                    // Dragged below the last unpinned group: as if a tab had just been added to it.
++                    after == null && !sourcePinned -> maxOf(System.currentTimeMillis().toDouble(), before + 1.0)
++                    after == null -> before + 1.0
++                    else -> before + (after - before) / 2
++                }
++            movePrefs.edit().putLong(sourceId, newKey.toRawBits()).apply()
++            _state.value = current.copy(movedTo = current.movedTo + (sourceId to newKey))
+         }
+     }
+ 
+@@ -69,14 +157,17 @@ class TabGroupOrder private constructor(context: Context) {
+         synchronized(this) {
+             val current = _state.value
+             if (pinned == current.isPinned(groupId)) return
++            // A drag position only counts within the block it was dragged in.
++            movePrefs.edit().remove(groupId).apply()
++            val unmoved = current.copy(movedTo = current.movedTo - groupId)
+             _state.value =
+                 if (pinned) {
+                     val now = System.currentTimeMillis()
+                     pinPrefs.edit().putLong(groupId, now).apply()
+-                    current.copy(pinnedAt = current.pinnedAt + (groupId to now))
++                    unmoved.copy(pinnedAt = current.pinnedAt + (groupId to now))
+                 } else {
+                     pinPrefs.edit().remove(groupId).apply()
+-                    current.copy(pinnedAt = current.pinnedAt - groupId)
++                    unmoved.copy(pinnedAt = current.pinnedAt - groupId)
+                 }
+         }
+     }
+@@ -94,7 +185,8 @@ class TabGroupOrder private constructor(context: Context) {
+             val unseen = groups.filter { id(it) !in current.addedAt }
+             val goneAdds = current.addedAt.keys.filter { it !in existingIds }
+             val gonePins = current.pinnedAt.keys.filter { it !in existingIds }
+-            if (unseen.isEmpty() && goneAdds.isEmpty() && gonePins.isEmpty()) return
++            val goneMoves = current.movedTo.keys.filter { it !in existingIds }
++            if (unseen.isEmpty() && goneAdds.isEmpty() && gonePins.isEmpty() && goneMoves.isEmpty()) return
+ 
+             val addedAt = current.addedAt.toMutableMap()
+             addPrefs.edit().apply {
+@@ -111,13 +203,22 @@ class TabGroupOrder private constructor(context: Context) {
+             if (gonePins.isNotEmpty()) {
+                 pinPrefs.edit().apply { gonePins.forEach { remove(it) } }.apply()
+             }
+-            _state.value = State(addedAt = addedAt, pinnedAt = current.pinnedAt - gonePins.toSet())
++            if (goneMoves.isNotEmpty()) {
++                movePrefs.edit().apply { goneMoves.forEach { remove(it) } }.apply()
++            }
++            _state.value =
++                State(
++                    addedAt = addedAt,
++                    pinnedAt = current.pinnedAt - gonePins.toSet(),
++                    movedTo = current.movedTo - goneMoves.toSet(),
++                )
+         }
+     }
+ 
+     companion object {
+         private const val ADD_PREFS_NAME = "firefox_plus_tab_group_add_recency"
+         private const val PIN_PREFS_NAME = "firefox_plus_tab_group_pins"
++        private const val MOVE_PREFS_NAME = "firefox_plus_tab_group_moves"
+ 
+         @Volatile private var instance: TabGroupOrder? = null
+ 
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
+index 5ea64684..137c7001 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/redux/middleware/TabStorageMiddleware.kt
+@@ -170,6 +170,25 @@ class TabStorageMiddleware(
+                 scope.launch { tabDataCoordinator.closeTabGroup(tabGroupId = action.group.id) }
+ 
+             is TabsTrayAction.ReorderTabsTrayItem -> {
++                // Firefox+: a dragged group keeps the place it's dragged to (the tray lists groups in TabGroupOrder's
++                // order, not Firefox's own, so moving it in Firefox alone would snap it straight back).
++                val order = tabGroupOrder
++                val snapshot = tabDataCoordinator.tabsSnapshot.value
++                val destinationId = action.destinationId
++                if (
++                    order != null && snapshot != null && snapshot.tabGroupsEnabled && destinationId != null &&
++                    snapshot.findTabGroup(id = action.sourceId) != null
++                ) {
++                    order.recordMove(
++                        groups = snapshot.tabGroups,
++                        id = { it.id },
++                        lastModified = { it.lastModified },
++                        sourceId = action.sourceId,
++                        targetId = destinationId,
++                        targetIsGroup = snapshot.findTabGroup(id = destinationId) != null,
++                        placeAfter = action.placeAfter,
++                    )
++                }
+                 scope.launch {
+                     tabDataCoordinator.reorderItem(
+                         sourceId = action.sourceId,

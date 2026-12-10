@@ -36,6 +36,9 @@ An open tab group always opens at full height and closes with a single Back. Onl
 **Groups sorted by last added, with pins** · `0018`<br>
 The tab tray lists groups by when you last added a tab to them instead of where you left them, like tabs: the group you last added to goes to the end; closing, reading, renaming or dragging tabs doesn't move a group. Groups you pin (⋯ menu → Pin to top) stay at the top in the order you pinned them and show a pin next to their name; Unpin returns them to the sorted list. Ungrouped tabs come after all groups, in their own order. Toolbar swipe follows the same order.
 
+**Drag groups** · `0019`<br>
+Tab groups can be dragged in the tab tray again and stay where you drop them until a tab is added to them. Groups added to later still go after them, so a dragged group gets pushed back over time. Unpinned groups stop below the pinned ones, pinned groups can be reordered among themselves, and a group dragged below the last group becomes the last one. Toolbar swipe follows the dragged order; the Add to group sheet keeps sorting by last added.
+
 **Add to group: grid** · `0010`<br>
 The Add to group sheet shows groups as a 2-column grid of tiles (group color bar, name on up to 2 lines, tab count), with New group as the first tile. Groups you last added tabs to come first; closing, reading or renaming tabs doesn't change the order.
 
