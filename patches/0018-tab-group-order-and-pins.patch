@@ -589,7 +589,7 @@ index 07684d1c..5ea64684 100644
              store.dispatch(
                  TabGroupAction.OpenCreatedTabGroup(
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
-index b7ca98d9..fa2684fa 100644
+index b7ca98d9..9b9abfa1 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
 +++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
 @@ -93,6 +93,7 @@ import org.mozilla.fenix.tabgroups.CloseLastTabAndDeleteTabGroupConfirmationDial
@@ -608,6 +608,18 @@ index b7ca98d9..fa2684fa 100644
                          ),
                          TabManagerUiStateStorageMiddleware(
                              uiStateRepository = requireComponents.core.tabManagerUiStateRepository,
+@@ -803,7 +805,10 @@ class TabManagementFragment : Fragment() {
+         val appState = requireComponents.appStore.state
+         val currentTabsSnapshot = requireComponents.tabDataCoordinator.tabsSnapshot.value
+         val tabsSnapshot = currentTabsSnapshot ?: TabsSnapshot()
+-        val tabStorageUpdate = tabsSnapshot.toTabStorageUpdate()
++        // Firefox+: start in the same group order as the later updates, so the tray scrolls to the current tab's
++        // real place (the scroll to it only happens once, with this first list).
++        val tabStorageUpdate =
++            tabsSnapshot.toTabStorageUpdate(groupOrder = TabGroupOrder.get(requireContext()).state.value)
+         val baseState =
+             TabsTrayState(
+                 selectedPage = args.page,
 diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabitems/SharedTabItemUi.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabitems/SharedTabItemUi.kt
 index 9842e646..6a361400 100644
 --- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/tabitems/SharedTabItemUi.kt
