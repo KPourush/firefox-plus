@@ -1,0 +1,59 @@
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowFragment.kt
+index 4d5b56866..7dfa2bae8 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowFragment.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabgroups/flow/TabGroupFlowFragment.kt
+@@ -145,6 +145,8 @@ class TabGroupFlowFragment : DialogFragment() {
+             }
+ 
+             entry<TabGroupFlowDestination.ExpandedTabGroup>(
++                // Firefox+: keep the group's tabs out of the saved screen state (see TabManagementFragment).
++                clazzContentKey = { "ExpandedTabGroup:${it.group.id}" },
+                 metadata = { destination ->
+                     BottomSheetSceneStrategy.bottomSheet(
+                         handleContentDescription = resources.getString(R.string.tab_group_sheet_dismiss_description),
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
+index 9b9abfa18..4472a1cb1 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/tabstray/ui/TabManagementFragment.kt
+@@ -396,7 +396,11 @@ class TabManagementFragment : Fragment() {
+                     onAction = tabsTrayStore::dispatch,
+                 )
+             }
++            // Firefox+: destinations holding a group are identified by the group's ID. By default the key is the whole
++            // destination as text, with every tab's title and URL. It's part of the saved screen state, so with a big
++            // group open, leaving the app crashed with a TransactionTooLargeException.
+             entry<TabManagerNavDestination.ExpandedTabGroup>(
++                clazzContentKey = { "ExpandedTabGroup:${it.group.id}" },
+                 // Firefox+: an open group always fills the sheet's full height, with no half-height step, so the
+                 // buttons at its bottom are always on screen and a single Back closes it.
+                 metadata = {
+@@ -414,8 +418,10 @@ class TabManagementFragment : Fragment() {
+                     selectionMode = state.mode,
+                 )
+             }
+-            entry<TabManagerNavDestination.DeleteTabGroupConfirmationDialog>(metadata = DialogSceneStrategy.dialog()) {
+-                args ->
++            entry<TabManagerNavDestination.DeleteTabGroupConfirmationDialog>(
++                clazzContentKey = { "DeleteTabGroup:${it.group.id}" },
++                metadata = DialogSceneStrategy.dialog(),
++            ) { args ->
+                 RenderDeleteTabGroupConfirmationDialog(args = args)
+             }
+             entry<TabManagerNavDestination.EditTabGroup>(
+@@ -443,12 +449,14 @@ class TabManagementFragment : Fragment() {
+                 RenderAddToTabGroup()
+             }
+             entry<TabManagerNavDestination.CloseTabAndDeleteGroupConfirmationDialog>(
+-                metadata = DialogSceneStrategy.dialog()
++                clazzContentKey = { "CloseTabAndDeleteGroup:${it.group.id}" },
++                metadata = DialogSceneStrategy.dialog(),
+             ) { args ->
+                 RenderCloseTabAndDeleteTabGroupConfirmationDialog(args = args)
+             }
+             entry<TabManagerNavDestination.UngroupTabGroupConfirmationDialog>(
+-                metadata = DialogSceneStrategy.dialog()
++                clazzContentKey = { "UngroupTabGroup:${it.group.id}" },
++                metadata = DialogSceneStrategy.dialog(),
+             ) { args ->
+                 RenderUngroupTabGroupConfirmationDialog(args = args)
+             }
