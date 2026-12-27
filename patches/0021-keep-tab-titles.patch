@@ -1,0 +1,91 @@
+diff --git a/mobile/android/android-components/components/browser/engine-gecko/src/main/java/mozilla/components/browser/engine/gecko/GeckoEngineSessionState.kt b/mobile/android/android-components/components/browser/engine-gecko/src/main/java/mozilla/components/browser/engine/gecko/GeckoEngineSessionState.kt
+index 928ee26c..7384c4c8 100644
+--- a/mobile/android/android-components/components/browser/engine-gecko/src/main/java/mozilla/components/browser/engine/gecko/GeckoEngineSessionState.kt
++++ b/mobile/android/android-components/components/browser/engine-gecko/src/main/java/mozilla/components/browser/engine/gecko/GeckoEngineSessionState.kt
+@@ -28,6 +28,20 @@ class GeckoEngineSessionState internal constructor(internal val actualState: Gec
+         }
+     }
+ 
++    override fun savedTitleFor(url: String): String? {
++        // Reading the current index throws if there is no history, so check for that first.
++        val state = actualState?.takeIf { it.isNotEmpty() } ?: return null
++        val entry = state.getOrNull(state.currentIndex) ?: return null
++
++        // Both are sometimes null despite the @NonNull annotation, see
++        // https://bugzilla.mozilla.org/show_bug.cgi?id=1660286
++        val entryUrl: String? = entry.uri
++        val entryTitle: String? = entry.title
++
++        // Entries without a title get their address as the title when a session is restored.
++        return entryTitle?.takeIf { entryUrl == url && it.isNotBlank() && it != entryUrl }
++    }
++
+     companion object {
+         fun fromJSON(json: JSONObject): GeckoEngineSessionState =
+             try {
+diff --git a/mobile/android/android-components/components/browser/session-storage/src/main/java/mozilla/components/browser/session/storage/serialize/BrowserStateReader.kt b/mobile/android/android-components/components/browser/session-storage/src/main/java/mozilla/components/browser/session/storage/serialize/BrowserStateReader.kt
+index 2f1f9f0e..1803fc31 100644
+--- a/mobile/android/android-components/components/browser/session-storage/src/main/java/mozilla/components/browser/session/storage/serialize/BrowserStateReader.kt
++++ b/mobile/android/android-components/components/browser/session-storage/src/main/java/mozilla/components/browser/session/storage/serialize/BrowserStateReader.kt
+@@ -163,6 +163,8 @@ private fun JsonReader.tab(
+         state =
+             tab.state.copy(
+                 id = if (restoreSessionId) tab.state.id else UUID.randomUUID().toString(),
++                // Firefox+: tabs saved without a title get it back from their own saved history.
++                title = tab.state.title.ifEmpty { engineSessionState?.savedTitleFor(tab.state.url).orEmpty() },
+                 parentId = if (restoreParentId) tab.state.parentId else null,
+             ),
+     )
+diff --git a/mobile/android/android-components/components/concept/engine/src/main/java/mozilla/components/concept/engine/EngineSessionState.kt b/mobile/android/android-components/components/concept/engine/src/main/java/mozilla/components/concept/engine/EngineSessionState.kt
+index 71a53c1b..cbdd6ddb 100644
+--- a/mobile/android/android-components/components/concept/engine/src/main/java/mozilla/components/concept/engine/EngineSessionState.kt
++++ b/mobile/android/android-components/components/concept/engine/src/main/java/mozilla/components/concept/engine/EngineSessionState.kt
+@@ -19,6 +19,12 @@ interface EngineSessionState {
+      * instance.
+      */
+     fun writeTo(writer: JsonWriter)
++
++    /**
++     * Firefox+: returns the page title this state has saved for its current history entry, or `null` if there is none
++     * or if that entry is not for the given [url].
++     */
++    fun savedTitleFor(url: String): String? = null
+ }
+ 
+ /** An interface describing a storage layer for an [EngineSessionState]. */
+diff --git a/mobile/shared/modules/geckoview/GeckoViewNavigation.sys.mjs b/mobile/shared/modules/geckoview/GeckoViewNavigation.sys.mjs
+index f13150bc..94c41359 100644
+--- a/mobile/shared/modules/geckoview/GeckoViewNavigation.sys.mjs
++++ b/mobile/shared/modules/geckoview/GeckoViewNavigation.sys.mjs
+@@ -686,7 +686,7 @@ export class GeckoViewNavigation extends GeckoViewModule {
+   }
+ 
+   // WebProgress event handler.
+-  onLocationChange(aWebProgress, aRequest, aLocationURI) {
++  onLocationChange(aWebProgress, aRequest, aLocationURI, aFlags) {
+     debug`onLocationChange`;
+ 
+     let fixedURI = aLocationURI;
+@@ -759,6 +759,22 @@ export class GeckoViewNavigation extends GeckoViewModule {
+       aWebProgress
+     );
+     this.eventDispatcher.sendRequest("GeckoView:LocationChange", message);
++
++    // Firefox+: the app clears the title whenever the address changes. When the
++    // address changes within the same document (pushState and the like),
++    // pagetitlechanged only fires if the title changes afterwards, so send the
++    // current title again. Desktop also updates the title on location changes.
++    if (
++      aWebProgress.isTopLevel &&
++      aFlags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT
++    ) {
++      const title = this.browser.contentTitle;
++      if (title) {
++        this.eventDispatcher.sendRequest("GeckoView:PageTitleChanged", {
++          title,
++        });
++      }
++    }
+   }
+ }
+ 

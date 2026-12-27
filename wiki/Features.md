@@ -39,6 +39,9 @@ The tab tray lists groups by when you last added a tab to them instead of where 
 **Drag groups** · `0019`<br>
 Tab groups can be dragged in the tab tray again and stay where you drop them until a tab is added to them. Groups added to later still go after them, so a dragged group gets pushed back over time. Unpinned groups stop below the pinned ones, pinned groups can be reordered among themselves, and a group dragged below the last group becomes the last one. Toolbar swipe follows the dragged order; the Add to group sheet keeps sorting by last added.
 
+**Tabs keep their titles** · `0021`<br>
+Tabs no longer lose their title and show the link instead when a site changes the address without loading a new page. Tabs that already lost their title get it back from their own saved history when the app starts; if there is none, the title appears once the tab is opened.
+
 **No crash when leaving a big group** · `0020`<br>
 Leaving the app with a big tab group open no longer crashes it. Firefox identified the open group by the text of all its tabs and saved that as part of the screen state, which is more than Android accepts for a group of about 1,000 tabs (`TransactionTooLargeException`). Open groups and the group confirmation pop-ups are now identified by the group's ID.
 
